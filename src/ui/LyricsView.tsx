@@ -30,12 +30,19 @@ function row(className: string, pieces: Piece[], words: TimedWord[], language: s
     word.className = 'w';
     const parts = ruby?.[i];
     if (parts) {
-      // The fill is on the word, so a reading fills with its kanji.
+      // The fill is on the word. A reading fills while its kanji do: it is told where they lie in the word, by
+      // characters (near enough to their width), and remaps the word's fill to that stretch (see styles.css).
+      const length = parts.reduce((sum, part) => sum + Array.from(part.text).length, 0);
+      let at = 0;
       for (const part of parts) {
+        const from = at;
+        at += Array.from(part.text).length;
         if (part.reading === undefined) { word.append(part.text); continue; }
         const r = document.createElement('ruby');
         r.append(part.text);
         const rt = document.createElement('rt');
+        rt.style.setProperty('--from', String(from / length));
+        rt.style.setProperty('--to', String(at / length));
         rt.textContent = part.reading;
         r.append(rt);
         word.append(r);

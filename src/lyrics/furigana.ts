@@ -256,14 +256,17 @@ interface Context {
 /**
  * Whether a kana in a kanji reading is unsure. Past the reading's first kana: rendaku could make じ/ず into ぢ/づ
  * (気付く きづく, 三日月 みかづき) and Hepburn writes them alike, so only 連呼 is certain; n + y might be ん + や行
- * (今夜 こんや); and n after a vowel might be ん + a vowel (恋愛 れんあい) unless the song writes n' for that.
+ * (今夜 こんや); and n after a vowel might be ん + a vowel (恋愛 れんあい) unless the song writes n' for that. The
+ * last two hold for a reading's first kana too when other kana come before it.
  */
 function unsureKana(units: Unit[], from: number, at: number, run: Run, edge: boolean, context: Context): boolean {
   const unit = units[at];
   if (unit.loose) return true;
-  if (at === from) return edge && unit.ch in REPEATED;
+  const nUnsure = !!unit.ny || (!!unit.nAfterVowel && !context.trustN);
+  // A reading's first kana after other kana (a line read whole: 今 夜 against konya) could also be ん ending the last.
+  if (at === from) return (edge && unit.ch in REPEATED) || (from > 0 && nUnsure);
   if (unit.ch in REPEATED && readingKana(units, from, at, run.single) === unit.ch) return true;
-  return !!unit.ny || (!!unit.nAfterVowel && !context.trustN);
+  return nUnsure;
 }
 
 /** Every way the reading fits along the runs, up to `CAP`. */

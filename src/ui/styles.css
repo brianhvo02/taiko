@@ -173,6 +173,8 @@ ruby { ruby-position: over; }
   -webkit-background-clip: text;
   background-clip: text;
 }
+/* A reading fills with its own kanji: the word's --p over the stretch of the word they take up (--from to --to). */
+.w rt { --edge: calc(clamp(0, (var(--p) - var(--from, 0)) / (var(--to, 1) - var(--from, 0)), 1) * 130% - 30%); }
 
 /* First screen: a line being sung, then the two ways to bring music in, side by side */
 .start {

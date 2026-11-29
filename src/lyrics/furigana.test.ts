@@ -151,6 +151,12 @@ describe('furiganaForLine', () => {
     expect(furiganaForLine(chars, roman)).toEqual([[{ text: '気', reading: 'き' }], null, null]);
   });
 
+  it('distrusts n + y starting a kanji reading in the middle of a line read whole', () => {
+    // 今 夜 against konya could be こ|にゃ or こん|や.
+    const tonight = [word('今', 1, 2), space, word('夜', 2, 3)];
+    expect(furiganaForLine(tonight, [word('konya', 1, 3)])).toEqual([null, null, null]);
+  });
+
   it('passes trustN through', () => {
     const flower = [word('花', 1, 2)];
     expect(furiganaForLine(flower, [word('hana', 1, 2)])).toEqual([null]);
