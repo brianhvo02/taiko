@@ -14,7 +14,7 @@ export interface OfflineTrack {
   /** The audio file's name, so its format is known. */
   name: string;
   blob: Blob;
-  lyrics: { name: string; text: string }[];
+  lyrics: { name: string; text: string; borrowed?: true }[];
   bytes: number;
 }
 

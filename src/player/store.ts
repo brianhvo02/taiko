@@ -8,13 +8,13 @@ import type { AppleSong, Identified } from '../apple/catalog';
 import { forgetKept, keepFiles, loadKept } from '../library/kept';
 import { keepSet, keepTrack, loadOffline, offlineTrack, removeSet, removeStrays, storageUse } from '../library/offline';
 import type { KeptFile } from '../library/kept';
-import { smallCover, sortFiles, trackFromNas } from '../library/tracks';
+import { catalogIdFor, smallCover, sortFiles, trackFromNas } from '../library/tracks';
 import type { Track } from '../library/tracks';
 import { mergeInto, sameSong, serialize } from '../lyrics/merge';
 import { openLyrics, songFromDoc } from '../lyrics/ttml';
 import type { LyricsSource, Song } from '../lyrics/ttml';
 import {
-  NasError, clearPairing, fetchFolder, fetchLibrary, fetchFavourites, fetchHistory, fetchLyrics, fetchMoved, fetchPlayCounts, fetchPlaylists, fetchSharedPlaylists, fetchTicket, fetchUser, forget, loadLastPath, loadPairing, makeInvite, pair, parsePairLink, reportPlay, saveLastPath, savePairing, searchLibrary, sendPlaylists, sendSharedTracks, setFavouriteAlbum, setFavouriteSong, startScan,
+  NasError, clearPairing, fetchFolder, fetchLibrary, fetchFavourites, fetchHistory, fetchLyrics, fetchMoved, fetchPlayCounts, fetchPlaylists, fetchSharedPlaylists, fetchTicket, fetchUser, forget, loadLastPath, loadPairing, makeInvite, pair, parsePairLink, reportPlay, saveLastPath, savePairing, searchLibrary, sendPlaylists, sendSharedTracks, clearLyricsFrom, setFavouriteAlbum, setFavouriteSong, setLyricsFrom, startScan,
 } from '../nas/client';
 import type { PairLink, Pairing } from '../nas/client';
 import { lyricsBelongTo, pathOfTrackId, trackIdOf } from '../shared/api';
@@ -979,13 +979,13 @@ class PlayerStore {
   }
 
   private async loadLyrics(track: Track, run: number): Promise<void> {
-    const texts: { text: string; name: string }[] = [];
+    const texts: { text: string; name: string; borrowed?: boolean }[] = [];
     const unreadable: string[] = [];
     const pairing = this.snapshot.pairing;
     texts.push(...(track.keptLyrics ?? []));
     for (const file of track.nas && pairing && !track.keptLyrics ? track.nas.lyrics : []) {
       try {
-        texts.push({ text: await fetchLyrics(pairing!, track.nas!.id, file.index), name: file.name });
+        texts.push({ text: await fetchLyrics(pairing!, track.nas!.id, file.index), name: file.name, borrowed: file.borrowed });
       } catch {
         unreadable.push(file.name);
       }
@@ -1026,7 +1026,7 @@ class PlayerStore {
     this.set({ song, lyricsLoading: false, lyricsNames: source ? [...source.names] : [], notice });
 
     // The song's Apple Music id comes with its lyrics, or failing that from its tags.
-    const catalogId = source?.catalogId || track.appleSongId || '';
+    const catalogId = catalogIdFor(texts, source?.catalogId ?? '', track.appleSongId ?? '');
     if (catalogId && !this.identified.has(track.id)) {
       try {
         const found = await identify(catalogId, song?.language ?? '');
@@ -1038,6 +1038,25 @@ class PlayerStore {
       } catch {
         // Offline, or Apple is unreachable: the track's own tags name it.
       }
+    }
+  }
+
+  /** Makes `track` use `from`'s lyrics, or its own again when `from` is null. */
+  async setLyricsFrom(track: Track, from: Track | null): Promise<void> {
+    const pairing = this.snapshot.pairing;
+    if (!pairing || !track.nas || (from && !from.nas)) return;
+    try {
+      const nas = from ? await setLyricsFrom(pairing, track.nas.id, from.nas!.id) : await clearLyricsFrom(pairing, track.nas.id);
+      track.nas = nas;
+      // A kept copy's lyrics are as they were kept; the change reads from the NAS.
+      track.keptLyrics = undefined;
+      if (this.current()?.id === track.id) {
+        this.identified.delete(track.id);
+        this.set({ lyricsLoading: true });
+        await this.loadLyrics(track, ++this.loadRun);
+      }
+    } catch (error) {
+      this.set({ notice: error instanceof NasError && error.code === 'not-found' ? 'This NAS needs an update to borrow lyrics.' : `Couldn't change the lyrics of ${track.title}.` });
     }
   }
 
@@ -1527,8 +1546,8 @@ class PlayerStore {
           const response = await fetch(ticket.url);
           if (!response.ok) throw new Error('audio');
           const blob = await response.blob();
-          const lyrics: { name: string; text: string }[] = [];
-          for (const file of track.nas!.lyrics) lyrics.push({ name: file.name, text: await fetchLyrics(pairing, id, file.index) });
+          const lyrics: { name: string; text: string; borrowed?: true }[] = [];
+          for (const file of track.nas!.lyrics) lyrics.push({ name: file.name, text: await fetchLyrics(pairing, id, file.index), ...(file.borrowed ? { borrowed: true as const } : {}) });
           if (run !== this.keepRun) break;
           await keepTrack({ id, name: (pathOfTrackId(id) ?? id).split('/').pop() ?? id, blob, lyrics, bytes: blob.size });
           bytes += blob.size;

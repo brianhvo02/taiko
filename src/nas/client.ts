@@ -3,7 +3,7 @@
  * from the owner's invite link; the token it gets back is kept in this browser's storage.
  */
 import { toPlaylists } from '../shared/playlists';
-import type { FavouritesResponse, HistoryResponse, InviteResponse, MeResponse, NasUser, PlayCountsResponse, SharedPlaylistsResponse } from '../shared/api';
+import type { NasTrack, FavouritesResponse, HistoryResponse, InviteResponse, MeResponse, NasUser, PlayCountsResponse, SharedPlaylistsResponse } from '../shared/api';
 import { trackIdOf } from '../shared/api';
 import type { SavedTrack, SharedPlaylist } from '../shared/playlists';
 import type { ApiError, BrowseResponse, LibraryResponse, MovedRequest, MovedResponse, PairRequest, PairResponse, PlaylistsResponse, PlaylistsUpdate, ScanResponse, SearchResponse, TicketRequest, TicketResponse } from '../shared/api';
@@ -180,6 +180,16 @@ export async function fetchFavourites(pairing: Pairing): Promise<FavouritesRespo
 /** Marks a song as a favourite, or takes the mark away. */
 export async function setFavouriteSong(pairing: Pairing, track: SavedTrack, on: boolean): Promise<void> {
   await request(pairing.base, `favourites/songs/${track.id}`, on ? json('PUT', { track }) : { method: 'DELETE' }, pairing.token);
+}
+
+/** Makes a song use another song's lyrics. */
+export async function setLyricsFrom(pairing: Pairing, id: string, from: string): Promise<NasTrack> {
+  return (await request(pairing.base, `tracks/${encodeURIComponent(id)}/lyrics-from`, json('PUT', { from }), pairing.token)).json() as Promise<NasTrack>;
+}
+
+/** Stops a song using another song's lyrics. */
+export async function clearLyricsFrom(pairing: Pairing, id: string): Promise<NasTrack> {
+  return (await request(pairing.base, `tracks/${encodeURIComponent(id)}/lyrics-from`, { method: 'DELETE' }, pairing.token)).json() as Promise<NasTrack>;
 }
 
 /** Marks an album (its folder) as a favourite, or takes the mark away. */
