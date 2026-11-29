@@ -212,20 +212,37 @@ const CAP = 16;
 interface Fit {
   /** Where each run ends in the reading. */
   ends: number[];
-  /** Whether a kanji reading holds a kana a macron added. */
-  loose: boolean;
+  /** Whether a kanji reading holds a kana it can't be sure of: one a macron added, or a じ/ず that might be ぢ/づ. */
+  unsure: boolean;
 }
+
+// 連呼: ず right after つ is づ, and じ right after ち is ぢ (続く つづく, 縮む ちぢむ).
+const REPEATED: Record<string, [string, string]> = { ず: ['つ', 'づ'], じ: ['ち', 'ぢ'] };
+
+/** A kanji reading's kana at `at`, with 連呼 written as ぢ/づ. */
+const readingKana = (units: Unit[], from: number, at: number) => {
+  const ch = units[at].ch;
+  const repeated = REPEATED[ch];
+  return at > from && repeated && units[at - 1].ch === repeated[0] ? repeated[1] : ch;
+};
+
+/**
+ * Whether a kana in a kanji reading is unsure. Past the reading's first kana, rendaku could make じ/ず into ぢ/づ
+ * (気付く きづく, 三日月 みかづき), and Hepburn writes them alike, so only 連呼 is certain.
+ */
+const unsureKana = (units: Unit[], from: number, at: number) =>
+  !!units[at].loose || (at > from && units[at].ch in REPEATED && readingKana(units, from, at) === units[at].ch);
 
 /** Every way the reading fits along the runs, up to `CAP`. */
 function fits(runs: Run[], units: Unit[]): Fit[] {
   const found: Fit[] = [];
   const dead = new Set<number>();
   const ends: number[] = [];
-  const go = (r: number, pos: number, loose: boolean): boolean => {
+  const go = (r: number, pos: number, unsure: boolean): boolean => {
     if (found.length >= CAP) return true;
     if (r === runs.length) {
       if (pos !== units.length) return false;
-      found.push({ ends: [...ends], loose });
+      found.push({ ends: [...ends], unsure });
       return true;
     }
     const key = r * (units.length + 1) + pos;
@@ -242,14 +259,13 @@ function fits(runs: Run[], units: Unit[]): Fit[] {
         p++;
       }
       ends.push(p);
-      any = go(r + 1, p, loose);
+      any = go(r + 1, p, unsure);
       ends.pop();
     } else if (pos < units.length && !SMALL.has(units[pos].ch)) {
-      let held = loose;
+      let held = unsure;
       for (let end = pos + 1; end <= units.length; end++) {
-        const unit = units[end - 1];
-        if (!isKana(unit.ch)) break;
-        held ||= !!unit.loose;
+        if (!isKana(units[end - 1].ch)) break;
+        held ||= unsureKana(units, pos, end - 1);
         ends.push(end);
         if (go(r + 1, end, held)) any = true;
         ends.pop();
@@ -267,7 +283,9 @@ function partsOf(runs: Run[], units: Unit[], fit: Fit): RubyPart[] {
   return runs.map((run, r) => {
     if (!run.kanji) return { text: run.text };
     const from = r ? fit.ends[r - 1] : 0;
-    return { text: run.text, reading: units.slice(from, fit.ends[r]).map((u) => u.ch).join('') };
+    let reading = '';
+    for (let at = from; at < fit.ends[r]; at++) reading += readingKana(units, from, at);
+    return { text: run.text, reading };
   });
 }
 
@@ -285,7 +303,7 @@ function solve(surface: string, romaji: string): { runs: Run[]; units: Unit[]; f
   const units = readingUnits(surface, romaji);
   if (!units) return null;
   const found = fits(runs, units);
-  if (found.length !== 1 || found[0].loose) return null;
+  if (found.length !== 1 || found[0].unsure) return null;
   return { runs, units, fit: found[0] };
 }
 

@@ -49,6 +49,19 @@ describe('rubyFor', () => {
     expect(rubyFor('時々', 'tokidoki')).toEqual([{ text: '時々', reading: 'ときどき' }]);
   });
 
+  it('gives nothing where rendaku could make じ/ず into ぢ/づ', () => {
+    expect(rubyFor('気付く', 'kizuku')).toBeNull();
+    // The accepted cost: 水 is みず, but ず past a reading's first kana might be づ. A dictionary tie-breaker would restore it.
+    expect(rubyFor('水', 'mizu')).toBeNull();
+  });
+
+  it('writes ず after つ as づ and じ after ち as ぢ, and trusts じ/ず at the start of a reading or in kana', () => {
+    expect(rubyFor('続く', 'tsuzuku')).toEqual([{ text: '続', reading: 'つづ' }, { text: 'く' }]);
+    expect(rubyFor('縮む', 'chijimu')).toEqual([{ text: '縮', reading: 'ちぢ' }, { text: 'む' }]);
+    expect(rubyFor('自分', 'jibun')).toEqual([{ text: '自分', reading: 'じぶん' }]);
+    expect(rubyFor('恥ずかしい', 'hazukashii')).toEqual([{ text: '恥', reading: 'は' }, { text: 'ずかしい' }]);
+  });
+
   it('gives nothing when the reading fits two ways', () => {
     expect(rubyFor('好き嫌い', 'sukikirai')).toBeNull();
     expect(alignments('好き嫌い', 'すききらい')).toHaveLength(2);
