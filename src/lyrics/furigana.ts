@@ -353,9 +353,9 @@ function ruby(surface: string, romaji: string, context: Context): RubyPart[] | n
 
 const words = (pieces: Piece[]) => pieces.filter((p) => p.kind === 'word');
 
-/** Whether a song's romanization writes n' for ん before a vowel, so a bare n before a vowel can be trusted. */
+/** Whether a song's romanization writes n' for ん before a vowel or y (not an English "don't"), so a bare n there can be trusted. */
 export function songUsesApostrophes(lines: { roman: Piece[] | null }[]): boolean {
-  return lines.some((line) => line.roman?.some((p) => p.kind === 'word' && /n['’]/i.test(p.text)));
+  return lines.some((line) => line.roman?.some((p) => p.kind === 'word' && /n['’][aiueoyāīūēōâîûêô]/i.test(p.text)));
 }
 
 /**

@@ -168,4 +168,11 @@ describe('songUsesApostrophes', () => {
     expect(songUsesApostrophes([{ roman: null }, { roman: [word("KIN'EN", 1, 2)] }])).toBe(true);
     expect(songUsesApostrophes([{ roman: [word('renai', 1, 2)] }, { roman: null }])).toBe(false);
   });
+
+  it('is not fooled by English contractions', () => {
+    expect(songUsesApostrophes([{ roman: [word("don't", 1, 2)] }])).toBe(false);
+    expect(songUsesApostrophes([{ roman: [word("I can't stop", 1, 2)] }])).toBe(false);
+    expect(songUsesApostrophes([{ roman: [word("ren'ai", 1, 2)] }])).toBe(true);
+    expect(songUsesApostrophes([{ roman: [word('kon’ya', 1, 2)] }])).toBe(true);
+  });
 });
