@@ -1048,8 +1048,6 @@ class PlayerStore {
     try {
       const nas = from ? await setLyricsFrom(pairing, track.nas.id, from.nas!.id) : await clearLyricsFrom(pairing, track.nas.id);
       track.nas = nas;
-      // A kept copy's lyrics are as they were kept; the change reads from the NAS.
-      track.keptLyrics = undefined;
       if (this.current()?.id === track.id) {
         this.identified.delete(track.id);
         this.set({ lyricsLoading: true });
