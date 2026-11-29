@@ -19,6 +19,8 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 export class LyricLinkStore {
   private readonly file: string;
   private readonly links = new Map<string, LyricLink>();
+  /** Counts the changes, so a reader can tell the links have changed since it last looked. */
+  private changes = 0;
 
   constructor(dataDir: string, private readonly now: () => number = Date.now) {
     this.file = path.join(dataDir, 'lyric-links.json');
@@ -55,10 +57,10 @@ export class LyricLinkStore {
     if (this.links.delete(id)) this.save();
   }
 
-  /** Moves a link to the id its song has now (the file was moved). */
+  /** Moves a link to the id its song has now (the file was moved). A link already made on the new id is kept. */
   rekey(oldId: string, newId: string): void {
     const link = this.links.get(oldId);
-    if (!link || oldId === newId) return;
+    if (!link || oldId === newId || this.links.has(newId)) return;
     this.links.delete(oldId);
     this.links.set(newId, link);
     this.save();
@@ -68,7 +70,13 @@ export class LyricLinkStore {
     return this.links;
   }
 
+  /** A number that changes whenever the links do. */
+  get version(): number {
+    return this.changes;
+  }
+
   private save(): void {
+    this.changes += 1;
     writeJsonAtomic(this.file, { links: Object.fromEntries(this.links) });
   }
 }

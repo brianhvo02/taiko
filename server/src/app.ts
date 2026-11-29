@@ -181,9 +181,47 @@ export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResp
     return found;
   }
 
+  /** The id the song `id` named has now, when its file is gone and a record says where its copy went. */
+  async function movedTo(id: string): Promise<string | null> {
+    const old = decodeTrackId(id);
+    if (old === null || (await paths.resolveTrack(id))) return null;
+    const where = await moved.lookup(old);
+    if (!where) return null;
+    const [root, ...rest] = where.split('/');
+    const fresh = encodeTrackId(root, rest);
+    return (await paths.resolveTrack(fresh)) ? fresh : null;
+  }
+
+  /**
+   * Moves the links of songs whose album was replaced to the songs' fresh copies, so a link outlives a replacement
+   * though no player asked where the song went. Done again only when the records of moves or the links change.
+   */
+  let swept = '';
+  let sweeping: Promise<void> | null = null;
+  async function sweepOnce(links: LyricLinkStore): Promise<void> {
+    try {
+      const key = `${await moved.signature()}#${links.version}`;
+      if (key === swept) return;
+      for (const id of [...links.all().keys()]) {
+        const fresh = await movedTo(id);
+        if (fresh) links.rekey(id, fresh);
+      }
+      swept = `${await moved.signature()}#${links.version}`;
+    } catch {
+      // A sweep that can't be saved is made again next time.
+    }
+  }
+  function sweepLinks(): Promise<void> {
+    if (!lyricLinks) return Promise.resolve();
+    sweeping ??= sweepOnce(lyricLinks).finally(() => { sweeping = null; });
+    return sweeping;
+  }
+  void sweepLinks();
+
   /** The tracks with the lyrics they borrow: the source's files, marked, and who the source is. */
   async function withLinks(list: NasTrack[]): Promise<NasTrack[]> {
     if (!lyricLinks) return list;
+    await sweepLinks();
     return Promise.all(list.map(async (track) => {
       const source = await linkedSource(track.id);
       if (!source) return track;

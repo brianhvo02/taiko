@@ -62,6 +62,19 @@ export class MovedRecord {
     }
   }
 
+  /** A text that changes whenever any root's record does (or appears, or goes). */
+  async signature(): Promise<string> {
+    const parts = await Promise.all(this.roots.map(async (root) => {
+      try {
+        const stats = await stat(path.join(root.dir, ...RECORD_PATH));
+        return `${stats.mtimeMs}:${stats.size}`;
+      } catch {
+        return '-';
+      }
+    }));
+    return parts.join('|');
+  }
+
   /** Where the file at `Root/path` went: its new `Root/path`, '' when it has none, undefined when no record names it. */
   async lookup(oldFile: string): Promise<string | undefined> {
     for (const root of this.roots) {

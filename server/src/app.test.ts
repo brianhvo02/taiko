@@ -1025,6 +1025,55 @@ describe('lyrics from another song', () => {
     expect(text.body.toString('utf8')).toBe(LRC);
   });
 
+  /** A borrowing song whose album was replaced (Old/Album to New/Album [2026]), and whose lyrics source was too. */
+  async function replaced() {
+    const old = path.join(dir, `lyr-old${servers.length}`);
+    const fresh = path.join(dir, `lyr-new${servers.length}`);
+    writeFile(path.join(old, 'Album', '1 - song.flac'), tagged('Song'));
+    writeFile(path.join(old, 'Album', '1 - song.lrc'), LRC);
+    writeFile(path.join(old, 'Album', '2 - song (instrumental).flac'), tagged('Song (instrumental)'));
+    writeFile(path.join(fresh, 'Other', '9 - other.flac'), tagged('Other'));
+    writeFile(path.join(fresh, 'Other', '9 - other.lrc'), '[00:01.00]Another song\n');
+    const running = await start('/api/', { scan: false, roots: [{ name: 'Old', dir: old }, { name: 'New', dir: fresh }] });
+    const token = await pair(running);
+    const oldInst = id('Old/Album/2 - song (instrumental).flac');
+    expect((await running.call('PUT', `tracks/${oldInst}/lyrics-from`, { token, body: { from: id('Old/Album/1 - song.flac') } })).status).toBe(200);
+    const replace = () => {
+      renameSync(old, path.join(dir, `lyr-gone${servers.length}`));
+      writeFile(path.join(fresh, 'Album [2026]', '1. Song.flac'), tagged('Song'));
+      writeFile(path.join(fresh, 'Album [2026]', '1. Song.lrc'), LRC);
+      writeFile(path.join(fresh, 'Album [2026]', '2. Song (instrumental).flac'), tagged('Song (instrumental)'));
+      const line = (oldPath: string, newPath: string) => JSON.stringify({ event: 'replaced', oldRoot: 'Old', oldPath, newPath });
+      writeFile(path.join(fresh, '.ringobushi', 'replaced.jsonl'), [
+        line('Album/1 - song.flac', 'Album [2026]/1. Song.flac'),
+        line('Album/2 - song (instrumental).flac', 'Album [2026]/2. Song (instrumental).flac'),
+      ].join('\n'));
+    };
+    return { running, token, replace, newInst: id('New/Album [2026]/2. Song (instrumental).flac') };
+  }
+  const shownIn = async (running: Running, token: string, folder: string, track: string) =>
+    (await running.call('GET', `browse?path=${encodeURIComponent(folder)}`, { token })).json<BrowseResponse>().tracks.find((t) => t.id === track)!;
+
+  it('keeps a link when the borrowing song is replaced, though no player asked where it went', async () => {
+    const { running, token, replace, newInst } = await replaced();
+    replace();
+    const shown = await shownIn(running, token, 'New/Album [2026]', newInst);
+    expect(shown.lyricsFrom?.id).toBe(id('New/Album [2026]/1. Song.flac'));
+    expect(shown.lyrics).toEqual([{ index: 0, name: '1. Song.lrc', format: 'lrc', borrowed: true }]);
+    expect((await running.call('GET', `tracks/${newInst}/lyrics/0`, { token })).body.toString('utf8')).toBe(LRC);
+  });
+
+  it('never moves a link over one made on the fresh copy', async () => {
+    const { running, token, replace, newInst } = await replaced();
+    replace();
+    // The fresh copy is given a link before anything that sweeps links (a browse, a search) has run since the replacement.
+    const other = id('New/Other/9 - other.flac');
+    expect((await running.call('PUT', `tracks/${newInst}/lyrics-from`, { token, body: { from: other } })).status).toBe(200);
+    const shown = await shownIn(running, token, 'New/Album [2026]', newInst);
+    expect(shown.lyricsFrom?.id).toBe(other);
+    expect((await running.call('GET', `tracks/${newInst}/lyrics/0`, { token })).body.toString('utf8')).toBe('[00:01.00]Another song\n');
+  });
+
   it('answers not-found on a server without lyric links', async () => {
     const { running, token } = await setup({ links: false });
     const reply = await running.call('PUT', `tracks/${inst}/lyrics-from`, { token, body: { from: song } });

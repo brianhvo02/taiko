@@ -31,6 +31,15 @@ describe('LyricLinkStore', () => {
     expect(new LyricLinkStore(dir).get('c')?.from).toBe('b');
   });
 
+  it('keeps a link already made on the new id', () => {
+    const store = new LyricLinkStore(dir, now);
+    store.set('a', 'b', 'owner');
+    store.set('c', 'd', 'owner');
+    store.rekey('a', 'c');
+    expect(store.get('c')?.from).toBe('d');
+    expect(store.get('a')?.from).toBe('b');
+  });
+
   it('repoints a link and keeps who made it and when', () => {
     const store = new LyricLinkStore(dir, now);
     store.set('a', 'b', 'owner');
