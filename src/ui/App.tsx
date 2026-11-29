@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
 import { store } from '../player/store';
+import { AudioDebug, audioDebugOn } from './AudioDebug';
 import { FloatingLyrics, openFloatingWindow } from './FloatingLyrics';
 import { LyricsView } from './LyricsView';
 import { coverTint } from './tint';
@@ -209,6 +210,7 @@ export function App() {
 
       {songsOpen && <SongsPanel snap={snap} onClose={() => store.closeSongs()} />}
       <PairDialog snap={snap} />
+      {audioDebugOn() && <AudioDebug />}
     </div>
   );
 }

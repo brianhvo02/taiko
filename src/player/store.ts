@@ -224,6 +224,8 @@ class PlayerStore {
     const mixer = this.decks.mixer;
     return mixer ? { context: mixer.context, gain: mixer.levels[this.active], speaker: mixer.speaker } : null;
   }
+  /** For the audio diagnostics (ui/AudioDebug.tsx): every deck, and which one the open song is on. */
+  get audioParts(): { decks: Decks; active: number } { return { decks: this.decks, active: this.active }; }
   private snapshot: Snapshot = {
     tracks: [], queue: [], currentId: null, currentTrack: null, song: null, lyricsLoading: false, lyricsNames: [], songInfo: null, usInfo: null,
     playing: false, duration: 0, offset: 0, ...loadSettings(), notice: '',

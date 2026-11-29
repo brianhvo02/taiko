@@ -26,7 +26,7 @@ const AHEAD_SECONDS = 30;
 /** How long before the first piece sounds, in seconds: room for the scheduling itself. */
 const START_LEAD = 0.06;
 
-interface Bus {
+export interface Bus {
   rate: number;
   context: AudioContext;
   out: MediaStreamAudioDestinationNode;
@@ -77,6 +77,9 @@ export class Engine {
     return bus;
   }
 
+  /** For the audio diagnostics (ui/AudioDebug.tsx): every bus made so far. */
+  get allBuses(): readonly Bus[] { return [...this.buses.values()]; }
+
   /** Makes the bus for a rate ready inside a tap, where a phone allows sound to be started. */
   prime(rate: number): void {
     try {
@@ -106,7 +109,7 @@ export class Engine {
   }
 }
 
-interface Bus {
+export interface Bus {
   /** True while the engine itself has paused the speaker, so that pause isn't taken for the phone's. */
   resting?: boolean;
 }

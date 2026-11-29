@@ -735,3 +735,11 @@ body.floating .part-name { padding-top: 0; }
 .lyrics-from-pick { display: grid; gap: .1rem; width: 100%; text-align: left; }
 .lyrics-from-pick .name { color: var(--hide); overflow-wrap: anywhere; }
 .lyrics-from-pick .detail { color: var(--quiet); font-size: var(--small); overflow-wrap: anywhere; }
+
+/* Audio diagnostics (?audiodebug): a plain readout over everything, for sending, not for looks. */
+.audio-debug {
+  position: fixed; top: .5rem; left: .5rem; right: .5rem; z-index: 1000; max-width: 52rem;
+  padding: .5rem .7rem; border: 1px solid var(--brass); background: var(--night-raised); color: var(--hide);
+  font: 11px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word; opacity: .94;
+}
+.audio-debug-log { margin: .35rem 0; opacity: .75; }
