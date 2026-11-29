@@ -15,7 +15,7 @@
  * a MediaStream, as the mixer's does (mixer.ts), because Safari stops Web Audio on a locked phone otherwise. On a
  * computer it goes straight to the context's own output. Through a MediaStream, Chrome buffered the sound and then
  * changed its speed to work the buffer off: the music slowed down, then sped up (measured with ?audiodebug). The
- * element still plays there, on a stream with nothing in it, so the browser's media keys and Now Playing see a song.
+ * element still plays there, looping a silent file, so the browser's media keys and Now Playing see a song.
  *
  * An `EnginePlayer` looks enough like an audio element for the player's store to drive it the same way: `src`,
  * `play()`, `pause()`, `currentTime`, and the events `play`, `pause`, `playing`, `canplay`, `timeupdate`, `ended`
@@ -69,17 +69,9 @@ function straightOut(): boolean {
 }
 
 /**
- * A diagnostic (?audiodebug&keepalive): on a computer the speaker loops a silent WAV file, not a silent
- * MediaStream, to tell whether Chrome then gives the page its media keys. Read once as the page opens.
- */
-export const KEEPALIVE_FILE = typeof location !== 'undefined' && (() => {
-  const query = new URLSearchParams(location.search);
-  return query.has('audiodebug') && query.has('keepalive');
-})();
-
-/**
- * Ten seconds of silence as a WAV file (8 kHz, 8-bit mono, so 80 kB). Chrome gives media keys only to media at
- * least five seconds long.
+ * Ten seconds of silence as a WAV file (8 kHz, 8-bit mono, so 80 kB), which a computer's speaker loops while the
+ * engine sounds. Chrome gives the media keys and Now Playing only to a page playing a file (a MediaStream doesn't
+ * count), and only to media at least five seconds long.
  */
 export function silentWav(seconds = 10, rate = 8000): Blob {
   const samples = seconds * rate;
@@ -98,6 +90,9 @@ export function silentWav(seconds = 10, rate = 8000): Blob {
 export class Engine {
   private readonly buses = new Map<number, Bus>();
 
+  /** The silent file's address, made the first time a bus needs it. */
+  private silence: string | null = null;
+
   constructor(private readonly direct: boolean = straightOut()) {}
 
   /** The bus for a sample rate, made if need be. Throws where the browser won't run a context at that rate. */
@@ -110,16 +105,21 @@ export class Engine {
       void context.close();
       throw new Error('rate');
     }
-    // The speaker always plays the stream; only on an iPhone does the sound go into it (see the top of this file).
-    const stream = context.createMediaStreamDestination();
+    // On an iPhone the sound leaves through the speaker; on a computer it goes straight out, and the speaker loops a
+    // silent file (see the top of this file).
     const speaker = new Audio();
-    if (this.direct && KEEPALIVE_FILE) {
-      speaker.src = URL.createObjectURL(silentWav());
+    let out: AudioNode;
+    if (this.direct) {
+      out = context.destination;
+      this.silence ??= URL.createObjectURL(silentWav());
+      speaker.src = this.silence;
       speaker.loop = true;
     } else {
+      const stream = context.createMediaStreamDestination();
       speaker.srcObject = stream.stream;
+      out = stream;
     }
-    bus = { rate, context, out: this.direct ? context.destination : stream, direct: this.direct, speaker, players: new Set() };
+    bus = { rate, context, out, direct: this.direct, speaker, players: new Set() };
     const made = bus;
     // The phone pausing the speaker (a call, another app's sound) pauses the songs on it.
     speaker.addEventListener('pause', () => { for (const player of made.players) if (!player.paused && !made.resting) player.pause(); });

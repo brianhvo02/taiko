@@ -784,13 +784,15 @@ test('gapless: the next song of an album begins on the very frame this one ends 
   await expect(page.locator('.lyrics .line')).toHaveCount(3);
 
   // On a computer the sound goes straight to the output, not through a MediaStream into an audio element (which
-  // buffered it and then sped it up to catch up). The element still plays a silent stream, so the browser's media
-  // keys and Now Playing go on seeing a song.
+  // buffered it and then sped it up to catch up). The element loops a silent file instead: Chrome gives the media
+  // keys and Now Playing only to a page playing a file, not a stream.
   const route = await page.evaluate(() => {
     const parts = (window as unknown as { taikoStore: { audioParts: { decks: { engine: { allBuses: { direct: boolean; speaker: HTMLAudioElement }[] } } } } }).taikoStore.audioParts;
-    return parts.decks.engine.allBuses.map((bus) => ({ direct: bus.direct, stream: bus.speaker.srcObject !== null, playing: !bus.speaker.paused }));
+    return parts.decks.engine.allBuses.map((bus) => ({
+      direct: bus.direct, file: bus.speaker.srcObject === null && bus.speaker.loop && bus.speaker.duration >= 5, playing: !bus.speaker.paused,
+    }));
   });
-  expect(route).toEqual([{ direct: true, stream: true, playing: true }]);
+  expect(route).toEqual([{ direct: true, file: true, playing: true }]);
 
   // What comes out is listened to: both engine decks into one meter, read many times a second.
   await page.evaluate(() => {
