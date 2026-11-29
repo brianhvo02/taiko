@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, renameSync, rmSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import type { IncomingHttpHeaders, Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { BrowseResponse, LibraryResponse, NasTrack, PairResponse, TicketResponse } from '../../src/shared/api';
 import { createApp } from './app';
 import { PlaylistStore } from './playlists';
+import { LyricLinkStore } from './lyric-links';
 import { ListeningStore } from './listening';
 import { PairingStore, TICKET_LIFETIME_SECONDS, loadOrCreateSecret, signTicket } from './auth';
 import type { LibraryRoot } from './config';
@@ -40,7 +41,7 @@ const servers: Server[] = [];
 const id = (text: string): string => Buffer.from(text, 'utf8').toString('base64url');
 
 /** `scan: false` is the server with LIBRARY_SCAN off: the library is never scanned. */
-async function start(basePath: string, options: { scan?: boolean; roots?: LibraryRoot[]; lanBase?: string } = {}): Promise<Running> {
+async function start(basePath: string, options: { scan?: boolean; roots?: LibraryRoot[]; lanBase?: string; links?: boolean } = {}): Promise<Running> {
   const roots = options.roots ?? [{ name: 'main', dir: path.join(dir, 'music') }];
   const tags = new TagCache();
   const library = new Library(options.scan ?? true ? roots : [], tags);
@@ -61,6 +62,7 @@ async function start(basePath: string, options: { scan?: boolean; roots?: Librar
     pairing,
     playlists: new PlaylistStore(data),
     listening: new ListeningStore(data, () => clock),
+    lyricLinks: options.links === false ? undefined : new LyricLinkStore(data),
     secret,
     now: () => clock,
   }));
@@ -923,5 +925,107 @@ describe('audio for a Cast speaker or TV on the home network', () => {
     // The same signed link, at another address: the server answers it wherever it is reached.
     expect(lan.url.slice('http://192.168.1.20:4193/api/'.length)).toBe(usual.url.slice(home.base.length));
     expect((await home.call('GET', usual.url)).status).toBe(200);
+  });
+});
+
+describe('lyrics from another song', () => {
+  const song = id('Lyr/Album/1 - song.flac');
+  const inst = id('Lyr/Album/2 - song (instrumental).flac');
+  const lyricsOfSong = [{ index: 0, name: '1 - song.lrc', format: 'lrc', borrowed: true }];
+  const tagged = (title: string) => fakeFlac([`TITLE=${title}`, 'ARTIST=Test Artist', 'ALBUM=Album'], 5000);
+
+  async function setup(options: { links?: boolean } = {}) {
+    const root = path.join(dir, `lyr${servers.length}`);
+    writeFile(path.join(root, 'Album', '1 - song.flac'), tagged('Song'));
+    writeFile(path.join(root, 'Album', '1 - song.lrc'), LRC);
+    writeFile(path.join(root, 'Album', '2 - song (instrumental).flac'), tagged('Song (instrumental)'));
+    const running = await start('/api/', { roots: [{ name: 'Lyr', dir: root }], ...options });
+    return { running, root, token: await pair(running) };
+  }
+  const browseTracks = async (running: Running, token: string) => (await running.call('GET', 'browse?path=Lyr/Album', { token })).json<BrowseResponse>().tracks;
+
+  it('lists, serves and clears borrowed lyrics', async () => {
+    const { running, token } = await setup();
+    const put = await running.call('PUT', `tracks/${inst}/lyrics-from`, { token, body: { from: song } });
+    expect(put.status).toBe(200);
+    const track = put.json<NasTrack>();
+    expect(track.id).toBe(inst);
+    expect(track.lyricsFrom?.title).toBe('Song');
+    expect(track.lyrics).toEqual(lyricsOfSong);
+    const shown = (await browseTracks(running, token)).find((t) => t.id === inst)!;
+    expect(shown.lyrics).toEqual(lyricsOfSong);
+    expect(shown.lyricsFrom).toEqual({ id: song, title: 'Song', artist: 'Test Artist' });
+    const text = await running.call('GET', `tracks/${inst}/lyrics/0`, { token });
+    expect(text.body.toString('utf8')).toBe(LRC);
+    const del = (await running.call('DELETE', `tracks/${inst}/lyrics-from`, { token })).json<NasTrack>();
+    expect(del.lyrics).toEqual([]);
+    expect(del.lyricsFrom).toBeUndefined();
+    expect((await running.call('GET', `tracks/${inst}/lyrics/0`, { token })).status).toBe(404);
+  });
+
+  it('shows borrowed lyrics in search', async () => {
+    const { running, token } = await setup();
+    await running.call('PUT', `tracks/${inst}/lyrics-from`, { token, body: { from: song } });
+    const found = (await running.call('GET', 'library/search?q=instrumental', { token })).json<{ tracks: NasTrack[] }>().tracks;
+    expect(found).toHaveLength(1);
+    expect(found[0].lyricsFrom?.id).toBe(song);
+  });
+
+  it('refuses a link to itself or to a song that is not there', async () => {
+    const { running, token } = await setup();
+    const put = (from: unknown, auth = token) => running.call('PUT', `tracks/${inst}/lyrics-from`, { token: auth, body: { from } });
+    expect((await put(inst)).status).toBe(400);
+    expect((await put(7)).status).toBe(400);
+    const missing = await put(id('Lyr/Album/nothing.flac'));
+    expect(missing.status).toBe(404);
+    expect(missing.json().error).toBe('unknown-track');
+    expect((await running.call('PUT', `tracks/${id('Lyr/Album/nothing.flac')}/lyrics-from`, { token, body: { from: song } })).json().error).toBe('unknown-track');
+    expect((await put(song, '')).status).toBe(401);
+  });
+
+  it('falls back when the source is gone', async () => {
+    const { running, root, token } = await setup();
+    await running.call('PUT', `tracks/${inst}/lyrics-from`, { token, body: { from: song } });
+    rmSync(path.join(root, 'Album', '1 - song.flac'));
+    const reply = await running.call('GET', 'browse?path=Lyr/Album', { token });
+    expect(reply.status).toBe(200);
+    const shown = reply.json<BrowseResponse>().tracks.find((t) => t.id === inst)!;
+    expect(shown.lyrics).toEqual([]);
+    expect(shown.lyricsFrom).toBeUndefined();
+  });
+
+  it('follows a source that moved', async () => {
+    const old = path.join(dir, `lyr-old${servers.length}`);
+    const fresh = path.join(dir, `lyr-new${servers.length}`);
+    writeFile(path.join(old, 'Album', '1 - song.flac'), tagged('Song'));
+    writeFile(path.join(old, 'Album', '1 - song.lrc'), LRC);
+    writeFile(path.join(old, 'Album', '2 - song (instrumental).flac'), tagged('Song (instrumental)'));
+    const running = await start('/api/', { scan: false, roots: [{ name: 'Old', dir: old }, { name: 'New', dir: fresh }] });
+    const token = await pair(running);
+    const oldSong = id('Old/Album/1 - song.flac');
+    const oldInst = id('Old/Album/2 - song (instrumental).flac');
+    expect((await running.call('PUT', `tracks/${oldInst}/lyrics-from`, { token, body: { from: oldSong } })).status).toBe(200);
+    renameSync(old, path.join(dir, `lyr-gone${servers.length}`));
+    writeFile(path.join(fresh, 'Album [2026]', '1. Song.flac'), tagged('Song'));
+    writeFile(path.join(fresh, 'Album [2026]', '1. Song.lrc'), LRC);
+    writeFile(path.join(fresh, 'Album [2026]', '2. Song (instrumental).flac'), tagged('Song (instrumental)'));
+    const line = (oldPath: string, newPath: string) => JSON.stringify({ event: 'replaced', oldRoot: 'Old', oldPath, newPath });
+    writeFile(path.join(fresh, '.ringobushi', 'replaced.jsonl'), [
+      line('Album/1 - song.flac', 'Album [2026]/1. Song.flac'),
+      line('Album/2 - song (instrumental).flac', 'Album [2026]/2. Song (instrumental).flac'),
+    ].join('\n'));
+    const newInst = id('New/Album [2026]/2. Song (instrumental).flac');
+    const asked = (await running.call('POST', 'moved', { token, body: { ids: [oldInst] } })).json<{ moved: Record<string, string> }>();
+    expect(asked.moved[oldInst]).toBe(newInst);
+    const text = await running.call('GET', `tracks/${newInst}/lyrics/0`, { token });
+    expect(text.status).toBe(200);
+    expect(text.body.toString('utf8')).toBe(LRC);
+  });
+
+  it('answers not-found on a server without lyric links', async () => {
+    const { running, token } = await setup({ links: false });
+    const reply = await running.call('PUT', `tracks/${inst}/lyrics-from`, { token, body: { from: song } });
+    expect(reply.status).toBe(404);
+    expect(reply.json().error).toBe('not-found');
   });
 });

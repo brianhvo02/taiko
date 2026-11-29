@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type {
   ApiError, BrowseResponse, HealthResponse, LibraryResponse, MeResponse, PairResponse, ScanResponse, SearchResponse,
-  FavouritesResponse, HistoryResponse, InviteResponse, MovedResponse, NasUser, PlayCountsResponse, PlaybackState, RemoteCommand, PlaylistsResponse, SharedPlaylistsResponse, TicketRequest, TicketResponse,
+  FavouritesResponse, HistoryResponse, InviteResponse, MovedResponse, NasTrack, NasUser, PlayCountsResponse, PlaybackState, RemoteCommand, PlaylistsResponse, SharedPlaylistsResponse, TicketRequest, TicketResponse,
 } from '../../src/shared/api';
 import { MAX_MOVED_IDS, MAX_SHARED_QUEUE } from '../../src/shared/api';
 import { acceptPlaylists, acceptTracks, toSavedTrack } from '../../src/shared/playlists';
@@ -13,13 +13,14 @@ import type { Device, PairingStore, User } from './auth';
 import { DEFAULT_PAIR_ATTEMPTS } from './config';
 import type { Config } from './config';
 import { flacSeek } from './flac-file';
-import { nasTrack } from './library';
+import { lyricsList, nasTrack } from './library';
 import type { Library } from './library';
 import type { PlaylistStore } from './playlists';
 import type { ListeningStore } from './listening';
+import type { LyricLinkStore } from './lyric-links';
 import { LiveHub } from './live';
 import { MovedRecord } from './moved';
-import { LibraryPaths, byNameNumeric, decodeTrackId, encodeTrackId, listFolder } from './paths';
+import { LibraryPaths, byNameNumeric, decodeTrackId, encodeTrackId, listFolder, stemOf } from './paths';
 import type { FolderListing, ResolvedTrack } from './paths';
 import { sendAudioFile } from './ranges';
 import { VERSION } from './version';
@@ -54,6 +55,8 @@ export interface AppDeps {
   hub?: LiveHub;
   /** Each user's favourites and listening history. Left out: none are kept, and the routes answer 404. */
   listening?: ListeningStore;
+  /** Which songs borrow another song's lyrics. Left out: the route answers 404, as an older server does. */
+  lyricLinks?: LyricLinkStore;
   /** Signs tickets. */
   secret: Buffer;
   now?: () => number;
@@ -130,7 +133,7 @@ export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResp
   const moved = new MovedRecord(config.roots);
   // Who has the player open, and what they are playing: kept in memory only.
   const hub = deps.hub ?? new LiveHub(now);
-  const { listening } = deps;
+  const { listening, lyricLinks } = deps;
   const tags = deps.tags ?? new TagCache();
   /** When each device last asked for a rescan. */
   const scanAsked = new Map<string, number>();
@@ -152,6 +155,41 @@ export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResp
     const track = await paths.resolveTrack(id);
     if (!track) throw new HttpError(404, 'not-found');
     return track;
+  }
+
+  /**
+   * The song whose lyrics `id` borrows, or null when it has no link or the source can't be found. A source that is
+   * gone from its path but has a record of where it went is followed, and the link is repaired.
+   */
+  async function linkedSource(id: string): Promise<ResolvedTrack | null> {
+    const link = lyricLinks?.get(id);
+    if (!lyricLinks || !link) return null;
+    const source = await paths.resolveTrack(link.from);
+    if (source) return source;
+    const old = decodeTrackId(link.from);
+    const where = old === null ? undefined : await moved.lookup(old);
+    if (!where) return null;
+    const [root, ...rest] = where.split('/');
+    const fresh = encodeTrackId(root, rest);
+    const found = await paths.resolveTrack(fresh);
+    if (!found) return null;
+    lyricLinks.set(id, fresh, link.by);
+    return found;
+  }
+
+  /** The tracks with the lyrics they borrow: the source's files, marked, and who the source is. */
+  async function withLinks(list: NasTrack[]): Promise<NasTrack[]> {
+    if (!lyricLinks) return list;
+    return Promise.all(list.map(async (track) => {
+      const source = await linkedSource(track.id);
+      if (!source) return track;
+      const [read] = await tags.readAll([source.audioPath]);
+      return {
+        ...track,
+        lyrics: lyricsList(await paths.lyricsOf(source)).map((file) => ({ ...file, borrowed: true as const })),
+        lyricsFrom: { id: lyricLinks.get(track.id)!.from, title: read.title || stemOf(source.name), artist: read.artist },
+      };
+    }));
   }
 
   /**
@@ -181,7 +219,7 @@ export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResp
     // and remembered while the files don't change (tag-cache.ts).
     const files = [...listing.audio].sort(byNameNumeric);
     const read = await tags.readAll(files.map((file) => file.path));
-    const tracks = files.map((file, i) => nasTrack(here, file, read[i]));
+    const tracks = await withLinks(files.map((file, i) => nasTrack(here, file, read[i])));
     return {
       cover: (await findCover(folder.real)) ? coverUrl(here.join('/')) : null,
       serverName: config.serverName,
@@ -276,7 +314,7 @@ export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResp
       requireDevice(req);
       const query = url.searchParams.get('q') ?? '';
       if (query.length > MAX_SEARCH_CHARS) throw new HttpError(400, 'bad-request');
-      sendJson(req, res, 200, { tracks: library.search(query) } satisfies SearchResponse);
+      sendJson(req, res, 200, { tracks: await withLinks(library.search(query)) } satisfies SearchResponse);
       return;
     }
 
@@ -434,7 +472,9 @@ export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResp
         }
         const [root, ...rest] = where.split('/');
         const fresh = encodeTrackId(root, rest);
-        if (await paths.resolveTrack(fresh)) found[id] = fresh;
+        if (!(await paths.resolveTrack(fresh))) return;
+        found[id] = fresh;
+        lyricLinks?.rekey(id, fresh);
       };
       const asked = [...new Set(ids as string[])];
       for (let at = 0; at < asked.length; at += 16) await Promise.all(asked.slice(at, at + 16).map(look));
@@ -523,12 +563,43 @@ export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResp
       return;
     }
 
+    if (lyricLinks && parts.length === 3 && parts[0] === 'tracks' && parts[2] === 'lyrics-from') {
+      allow(req, 'PUT', 'DELETE');
+      const device = requireDevice(req);
+      const id = parts[1];
+      let from: string | null = null;
+      if (req.method === 'PUT') {
+        const body = await readJsonBody(req);
+        if (typeof body.from !== 'string' || body.from === id) throw new HttpError(400, 'bad-request');
+        from = body.from;
+      }
+      const track = await paths.resolveTrack(id);
+      const source = from === null ? null : await paths.resolveTrack(from);
+      if (!track || (from !== null && !source)) throw new HttpError(404, 'unknown-track');
+      const who = pairing.userOf(device).name;
+      const place = (found: ResolvedTrack) => [found.folder.root.name, ...found.folder.parts, found.name].join('/');
+      if (from !== null && source) {
+        lyricLinks.set(id, from, pairing.userOf(device).id);
+        log(`${who} set the lyrics of ${place(track)} from ${place(source)}`);
+      } else {
+        lyricLinks.clear(id);
+        log(`${who} stopped using borrowed lyrics for ${place(track)}`);
+      }
+      const listing = await listFolder(track.folder.real, track.folder.rootReal);
+      const entry = listing.audio.find((song) => song.name === track.name);
+      if (!entry) throw new HttpError(404, 'unknown-track');
+      const [read] = await tags.readAll([track.audioPath]);
+      const [answer] = await withLinks([nasTrack([track.folder.root.name, ...track.folder.parts], entry, read)]);
+      sendJson(req, res, 200, answer);
+      return;
+    }
+
     if (parts.length === 4 && parts[0] === 'tracks' && parts[2] === 'lyrics') {
       allow(req, 'GET');
       requireDevice(req);
       const track = await requireTrack(parts[1]);
       // The same listing the browser shows (files over 5 MB already left out), so the index means the same file.
-      const file = /^\d{1,4}$/.test(parts[3]) ? (await paths.lyricsOf(track))[Number(parts[3])] : undefined;
+      const file = /^\d{1,4}$/.test(parts[3]) ? (await paths.lyricsOf((await linkedSource(parts[1])) ?? track))[Number(parts[3])] : undefined;
       if (!file) throw new HttpError(404, 'not-found');
       let text: Buffer;
       try {
