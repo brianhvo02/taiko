@@ -12,6 +12,7 @@
  * it on the clipboard, to send.
  */
 import { useEffect, useRef, useState } from 'react';
+import { DIRECT } from '../player/engine';
 import { store } from '../player/store';
 
 // Read once, as the page opens: the player rewrites the address as it goes (route.ts), which drops the query.
@@ -39,7 +40,7 @@ const stamp = (): string => new Date().toISOString().slice(11, 23);
 
 function clocks(): Clock[] {
   const { decks } = store.audioParts;
-  const list: Clock[] = decks.engine.allBuses.map((bus) => ({ label: `bus ${bus.rate}`, context: bus.context, speaker: bus.speaker }));
+  const list: Clock[] = decks.engine.allBuses.map((bus) => ({ label: `bus ${bus.rate}${DIRECT ? ' direct' : ''}`, context: bus.context, speaker: DIRECT ? null : bus.speaker }));
   if (decks.mixer) list.push({ label: `mixer ${decks.mixer.context.sampleRate}`, context: decks.mixer.context, speaker: decks.mixer.speaker });
   return list;
 }
@@ -123,7 +124,7 @@ export function AudioDebug() {
   }, []);
 
   const copy = async () => {
-    const text = [`Taiko audio readings, ${new Date().toISOString()}`, navigator.userAgent, '', '# Events', ...log.current, '', '# Readings, once a second', ...history.current].join('\n');
+    const text = [`Taiko audio readings, ${new Date().toISOString()}${DIRECT ? ', engine straight to the output (direct)' : ', engine through the stream'}`, navigator.userAgent, '', '# Events', ...log.current, '', '# Readings, once a second', ...history.current].join('\n');
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
@@ -135,6 +136,7 @@ export function AudioDebug() {
 
   return (
     <aside className="audio-debug" aria-label="Audio diagnostics">
+      <div>{DIRECT ? 'Engine: straight to the output (direct)' : 'Engine: through the stream (as normal)'}</div>
       {lines.map((line, index) => <div key={index}>{line}</div>)}
       <div className="audio-debug-log">{log.current.slice(-6).map((line, index) => <div key={index}>{line}</div>)}</div>
       <button type="button" className="text-button" onClick={() => void copy()}>{copied ? 'Copied' : 'Copy the readings'}</button>

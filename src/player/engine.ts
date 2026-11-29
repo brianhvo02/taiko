@@ -26,10 +26,16 @@ const AHEAD_SECONDS = 30;
 /** How long before the first piece sounds, in seconds: room for the scheduling itself. */
 const START_LEAD = 0.06;
 
+/** Read once as the page opens (the player rewrites the address). See `Engine.bus`. */
+export const DIRECT = typeof location !== 'undefined' && (() => {
+  const query = new URLSearchParams(location.search);
+  return query.has('audiodebug') && query.has('direct');
+})();
+
 export interface Bus {
   rate: number;
   context: AudioContext;
-  out: MediaStreamAudioDestinationNode;
+  out: AudioNode;
   speaker: HTMLAudioElement;
   players: Set<EnginePlayer>;
 }
@@ -66,9 +72,11 @@ export class Engine {
       void context.close();
       throw new Error('rate');
     }
-    const out = context.createMediaStreamDestination();
+    // A diagnostic (?audiodebug&direct): the sound goes straight to the context's own output, not through a
+    // MediaStream and an audio element, to tell whether that path changes its speed. A locked phone stops it.
+    const out: AudioNode = DIRECT ? context.destination : context.createMediaStreamDestination();
     const speaker = new Audio();
-    speaker.srcObject = out.stream;
+    if (!DIRECT) speaker.srcObject = (out as MediaStreamAudioDestinationNode).stream;
     bus = { rate, context, out, speaker, players: new Set() };
     const made = bus;
     // The phone pausing the speaker (a call, another app's sound) pauses the songs on it.
