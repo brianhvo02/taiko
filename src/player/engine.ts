@@ -11,8 +11,11 @@
  * decoded piece has exactly the samples its frames hold; there is one context ("bus") per sample rate. And times
  * are counted in whole frames from a base, never added up as seconds.
  *
- * A bus's sound leaves through an ordinary audio element fed by a MediaStream, as the mixer's does (mixer.ts):
- * Safari stops Web Audio on a locked phone otherwise.
+ * Where a bus's sound leaves depends on the device. On an iPhone it leaves through an ordinary audio element fed by
+ * a MediaStream, as the mixer's does (mixer.ts), because Safari stops Web Audio on a locked phone otherwise. On a
+ * computer it goes straight to the context's own output. Through a MediaStream, Chrome buffered the sound and then
+ * changed its speed to work the buffer off: the music slowed down, then sped up (measured with ?audiodebug). The
+ * element still plays there, on a stream with nothing in it, so the browser's media keys and Now Playing see a song.
  *
  * An `EnginePlayer` looks enough like an audio element for the player's store to drive it the same way: `src`,
  * `play()`, `pause()`, `currentTime`, and the events `play`, `pause`, `playing`, `canplay`, `timeupdate`, `ended`
@@ -26,16 +29,13 @@ const AHEAD_SECONDS = 30;
 /** How long before the first piece sounds, in seconds: room for the scheduling itself. */
 const START_LEAD = 0.06;
 
-/** Read once as the page opens (the player rewrites the address). See `Engine.bus`. */
-export const DIRECT = typeof location !== 'undefined' && (() => {
-  const query = new URLSearchParams(location.search);
-  return query.has('audiodebug') && query.has('direct');
-})();
-
 export interface Bus {
   rate: number;
   context: AudioContext;
+  /** Where the players' sound goes: the context's output, or the MediaStream the speaker plays. */
   out: AudioNode;
+  /** True when the sound goes straight to the context's output, and the speaker plays a silent stream. */
+  direct: boolean;
   speaker: HTMLAudioElement;
   players: Set<EnginePlayer>;
 }
@@ -58,9 +58,21 @@ export function rampAlong(param: AudioParam, curve: Float32Array, from: number, 
   for (let step = 1; step < curve.length; step++) param.linearRampToValueAtTime(curve[step], from + (seconds * step) / (curve.length - 1));
 }
 
+/**
+ * Whether the sound can go straight to the output: everywhere but an iPhone, which stops Web Audio when it is locked
+ * unless the sound leaves through a media element. An iPhone is told by its ignoring a page's volume setting.
+ */
+function straightOut(): boolean {
+  const probe = new Audio();
+  probe.volume = 0.5;
+  return probe.volume === 0.5;
+}
+
 /** The buses, one per sample rate, shared by the engine's players. */
 export class Engine {
   private readonly buses = new Map<number, Bus>();
+
+  constructor(private readonly direct: boolean = straightOut()) {}
 
   /** The bus for a sample rate, made if need be. Throws where the browser won't run a context at that rate. */
   bus(rate: number): Bus {
@@ -72,12 +84,11 @@ export class Engine {
       void context.close();
       throw new Error('rate');
     }
-    // A diagnostic (?audiodebug&direct): the sound goes straight to the context's own output, not through a
-    // MediaStream and an audio element, to tell whether that path changes its speed. A locked phone stops it.
-    const out: AudioNode = DIRECT ? context.destination : context.createMediaStreamDestination();
+    // The speaker always plays the stream; only on an iPhone does the sound go into it (see the top of this file).
+    const stream = context.createMediaStreamDestination();
     const speaker = new Audio();
-    if (!DIRECT) speaker.srcObject = (out as MediaStreamAudioDestinationNode).stream;
-    bus = { rate, context, out, speaker, players: new Set() };
+    speaker.srcObject = stream.stream;
+    bus = { rate, context, out: this.direct ? context.destination : stream, direct: this.direct, speaker, players: new Set() };
     const made = bus;
     // The phone pausing the speaker (a call, another app's sound) pauses the songs on it.
     speaker.addEventListener('pause', () => { for (const player of made.players) if (!player.paused && !made.resting) player.pause(); });
