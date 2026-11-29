@@ -39,7 +39,7 @@ const stamp = (): string => new Date().toISOString().slice(11, 23);
 
 function clocks(): Clock[] {
   const { decks } = store.audioParts;
-  const list: Clock[] = decks.engine.allBuses.map((bus) => ({ label: `bus ${bus.rate}${bus.direct ? ' direct' : ' stream'}`, context: bus.context, speaker: bus.speaker }));
+  const list: Clock[] = decks.engine.allBuses.map((bus) => ({ label: `bus ${bus.rate}${bus.direct ? (bus.speaker.loop ? ' direct, silent file' : ' direct, silent stream') : ' stream'}`, context: bus.context, speaker: bus.speaker }));
   if (decks.mixer) list.push({ label: `mixer ${decks.mixer.context.sampleRate}`, context: decks.mixer.context, speaker: decks.mixer.speaker });
   return list;
 }

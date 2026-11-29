@@ -68,6 +68,32 @@ function straightOut(): boolean {
   return probe.volume === 0.5;
 }
 
+/**
+ * A diagnostic (?audiodebug&keepalive): on a computer the speaker loops a silent WAV file, not a silent
+ * MediaStream, to tell whether Chrome then gives the page its media keys. Read once as the page opens.
+ */
+export const KEEPALIVE_FILE = typeof location !== 'undefined' && (() => {
+  const query = new URLSearchParams(location.search);
+  return query.has('audiodebug') && query.has('keepalive');
+})();
+
+/**
+ * Ten seconds of silence as a WAV file (8 kHz, 8-bit mono, so 80 kB). Chrome gives media keys only to media at
+ * least five seconds long.
+ */
+export function silentWav(seconds = 10, rate = 8000): Blob {
+  const samples = seconds * rate;
+  const bytes = new Uint8Array(44 + samples);
+  const view = new DataView(bytes.buffer);
+  const text = (at: number, value: string) => { for (let i = 0; i < value.length; i++) bytes[at + i] = value.charCodeAt(i); };
+  text(0, 'RIFF'); view.setUint32(4, 36 + samples, true); text(8, 'WAVE');
+  text(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true); view.setUint32(28, rate, true); view.setUint16(32, 1, true); view.setUint16(34, 8, true);
+  text(36, 'data'); view.setUint32(40, samples, true);
+  bytes.fill(128, 44); // silence, for unsigned 8-bit samples
+  return new Blob([bytes], { type: 'audio/wav' });
+}
+
 /** The buses, one per sample rate, shared by the engine's players. */
 export class Engine {
   private readonly buses = new Map<number, Bus>();
@@ -87,7 +113,12 @@ export class Engine {
     // The speaker always plays the stream; only on an iPhone does the sound go into it (see the top of this file).
     const stream = context.createMediaStreamDestination();
     const speaker = new Audio();
-    speaker.srcObject = stream.stream;
+    if (this.direct && KEEPALIVE_FILE) {
+      speaker.src = URL.createObjectURL(silentWav());
+      speaker.loop = true;
+    } else {
+      speaker.srcObject = stream.stream;
+    }
     bus = { rate, context, out: this.direct ? context.destination : stream, direct: this.direct, speaker, players: new Set() };
     const made = bus;
     // The phone pausing the speaker (a call, another app's sound) pauses the songs on it.
