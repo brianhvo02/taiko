@@ -985,13 +985,16 @@ describe('lyrics from another song', () => {
 
   it('falls back when the source is gone', async () => {
     const { running, root, token } = await setup();
+    const own = '[00:02.00]Only the band\n';
+    writeFile(path.join(root, 'Album', '2 - song (instrumental).lrc'), Buffer.from(own));
     await running.call('PUT', `tracks/${inst}/lyrics-from`, { token, body: { from: song } });
     rmSync(path.join(root, 'Album', '1 - song.flac'));
     const reply = await running.call('GET', 'browse?path=Lyr/Album', { token });
     expect(reply.status).toBe(200);
     const shown = reply.json<BrowseResponse>().tracks.find((t) => t.id === inst)!;
-    expect(shown.lyrics).toEqual([]);
+    expect(shown.lyrics).toEqual([{ index: 0, name: '2 - song (instrumental).lrc', format: 'lrc' }]);
     expect(shown.lyricsFrom).toBeUndefined();
+    expect((await running.call('GET', `tracks/${inst}/lyrics/0`, { token })).body.toString('utf8')).toBe(own);
   });
 
   it('follows a source that moved', async () => {

@@ -173,7 +173,11 @@ export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResp
     const fresh = encodeTrackId(root, rest);
     const found = await paths.resolveTrack(fresh);
     if (!found) return null;
-    lyricLinks.set(id, fresh, link.by);
+    try {
+      lyricLinks.repoint(id, fresh);
+    } catch {
+      // A repair that can't be saved is made again on the next read; the song still has its lyrics now.
+    }
     return found;
   }
 
@@ -576,6 +580,14 @@ export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResp
       const track = await paths.resolveTrack(id);
       const source = from === null ? null : await paths.resolveTrack(from);
       if (!track || (from !== null && !source)) throw new HttpError(404, 'unknown-track');
+      let listing: FolderListing;
+      try {
+        listing = await listFolder(track.folder.real, track.folder.rootReal);
+      } catch {
+        throw new HttpError(404, 'unknown-track');
+      }
+      const entry = listing.audio.find((song) => song.name === track.name);
+      if (!entry) throw new HttpError(404, 'unknown-track');
       const who = pairing.userOf(device).name;
       const place = (found: ResolvedTrack) => [found.folder.root.name, ...found.folder.parts, found.name].join('/');
       if (from !== null && source) {
@@ -585,9 +597,6 @@ export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResp
         lyricLinks.clear(id);
         log(`${who} stopped using borrowed lyrics for ${place(track)}`);
       }
-      const listing = await listFolder(track.folder.real, track.folder.rootReal);
-      const entry = listing.audio.find((song) => song.name === track.name);
-      if (!entry) throw new HttpError(404, 'unknown-track');
       const [read] = await tags.readAll([track.audioPath]);
       const [answer] = await withLinks([nasTrack([track.folder.root.name, ...track.folder.parts], entry, read)]);
       sendJson(req, res, 200, answer);

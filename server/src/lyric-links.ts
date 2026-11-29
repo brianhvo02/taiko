@@ -43,6 +43,14 @@ export class LyricLinkStore {
     this.save();
   }
 
+  /** Points a link at another source, keeping who made it and when. */
+  repoint(id: string, from: string): void {
+    const link = this.links.get(id);
+    if (!link) return;
+    this.links.set(id, { ...link, from });
+    this.save();
+  }
+
   clear(id: string): void {
     if (this.links.delete(id)) this.save();
   }

@@ -31,6 +31,14 @@ describe('LyricLinkStore', () => {
     expect(new LyricLinkStore(dir).get('c')?.from).toBe('b');
   });
 
+  it('repoints a link and keeps who made it and when', () => {
+    const store = new LyricLinkStore(dir, now);
+    store.set('a', 'b', 'owner');
+    const later = new LyricLinkStore(dir, () => Date.UTC(2030, 0, 1));
+    later.repoint('a', 'c');
+    expect(new LyricLinkStore(dir).get('a')).toEqual({ from: 'c', by: 'owner', setAt: '2026-01-02T03:04:05.000Z' });
+  });
+
   it('starts empty with no file, and skips damaged entries', () => {
     expect(new LyricLinkStore(dir).all().size).toBe(0);
     writeFile(path.join(dir, 'lyric-links.json'), JSON.stringify({ links: { a: { from: 3 } } }));
