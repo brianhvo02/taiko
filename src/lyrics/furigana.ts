@@ -9,15 +9,26 @@ import type { Piece } from './ttml';
 /** A piece of a word. Kanji parts carry their reading. */
 export type RubyPart = { text: string; reading?: string };
 
-/** One unit of a reading: a kana, or a Latin letter or digit kept as written. `loose` marks the kana a macron added. */
+/** Settings for a song. `trustN`: the song writes n' for ん before a vowel, so a bare n before a vowel is な行. */
+export interface FuriganaOptions {
+  trustN?: boolean;
+}
+
+/** One unit of a reading: a kana, or a Latin letter or digit kept as written. */
 interface Unit {
   ch: string;
+  /** The second kana a macron added (ō as おう), which might be either of two. */
   loose?: boolean;
+  /** The に of にゃ/にゅ/にょ: n + y might be ん + や行. */
+  ny?: boolean;
+  /** A な行 kana whose n follows a vowel: without an apostrophe it might be ん + a vowel. */
+  nAfterVowel?: boolean;
 }
 
 const KANJI = /^[\p{Script=Han}々]$/u;
 const LATIN = /^[a-z0-9]$/;
 const SKIPPED = /^[\s\p{P}\p{S}]$/u;
+const APOSTROPHE = /^['’]$/;
 const SMALL = new Set('ゃゅょゎぁぃぅぇぉっん');
 const VOWELS = 'aiueo';
 
@@ -79,7 +90,7 @@ function romajiUnits(romaji: string): Unit[] | null {
     }
     if (c === 'n' && !isVowel(text[i + 1]) && text[i + 1] !== 'y') {
       out.push({ ch: 'ん' });
-      i += text[i + 1] === "'" ? 2 : 1;
+      i += APOSTROPHE.test(text[i + 1] ?? '') ? 2 : 1;
       continue;
     }
     if (c === text[i + 1] && !isVowel(c) && /[a-z]/.test(c)) {
@@ -101,7 +112,11 @@ function romajiUnits(romaji: string): Unit[] | null {
       const [base, extra] = v in LONG ? LONG[v] : [v, null];
       const kana = row[VOWELS.indexOf(base)];
       if (!kana) continue;
-      for (const k of kana) out.push({ ch: k });
+      const first: Unit = { ch: kana[0] };
+      if (onset === 'ny') first.ny = true;
+      if (onset.startsWith('n') && isVowel(text[i - 1])) first.nAfterVowel = true;
+      out.push(first);
+      for (const k of kana.slice(1)) out.push({ ch: k });
       if (extra) out.push({ ch: extra, loose: true });
       i += length + 1;
       read = true;
@@ -154,6 +169,8 @@ interface Run {
   start: number;
   /** For a run of other characters, what each must match, skipped ones left out. */
   pattern: string[];
+  /** A single kanji, or a kanji and 々: one morpheme, where 連呼 can be trusted. */
+  single?: boolean;
 }
 
 function runsOf(surface: string): Run[] {
@@ -171,6 +188,7 @@ function runsOf(surface: string): Run[] {
     }
     at += c.length;
   }
+  for (const run of runs) run.single = run.kanji && /^.々?$/u.test(run.text);
   return runs;
 }
 
@@ -219,22 +237,38 @@ interface Fit {
 // 連呼: ず right after つ is づ, and じ right after ち is ぢ (続く つづく, 縮む ちぢむ).
 const REPEATED: Record<string, [string, string]> = { ず: ['つ', 'づ'], じ: ['ち', 'ぢ'] };
 
-/** A kanji reading's kana at `at`, with 連呼 written as ぢ/づ. */
-const readingKana = (units: Unit[], from: number, at: number) => {
+/**
+ * A kanji reading's kana at `at`, with 連呼 written as ぢ/づ. Only within a single kanji: across two (地上 ちじょう,
+ * 知事 ちじ) ち+じ is not 連呼.
+ */
+const readingKana = (units: Unit[], from: number, at: number, single: boolean | undefined) => {
   const ch = units[at].ch;
   const repeated = REPEATED[ch];
-  return at > from && repeated && units[at - 1].ch === repeated[0] ? repeated[1] : ch;
+  return single && at > from && repeated && units[at - 1].ch === repeated[0] ? repeated[1] : ch;
 };
 
+interface Context {
+  trustN: boolean;
+  /** The word directly follows another word, so its first kanji's じ/ず might be rendaku (気|付く き|づく). */
+  afterWord: boolean;
+}
+
 /**
- * Whether a kana in a kanji reading is unsure. Past the reading's first kana, rendaku could make じ/ず into ぢ/づ
- * (気付く きづく, 三日月 みかづき), and Hepburn writes them alike, so only 連呼 is certain.
+ * Whether a kana in a kanji reading is unsure. Past the reading's first kana: rendaku could make じ/ず into ぢ/づ
+ * (気付く きづく, 三日月 みかづき) and Hepburn writes them alike, so only 連呼 is certain; n + y might be ん + や行
+ * (今夜 こんや); and n after a vowel might be ん + a vowel (恋愛 れんあい) unless the song writes n' for that.
  */
-const unsureKana = (units: Unit[], from: number, at: number) =>
-  !!units[at].loose || (at > from && units[at].ch in REPEATED && readingKana(units, from, at) === units[at].ch);
+function unsureKana(units: Unit[], from: number, at: number, run: Run, edge: boolean, context: Context): boolean {
+  const unit = units[at];
+  if (unit.loose) return true;
+  if (at === from) return edge && unit.ch in REPEATED;
+  if (unit.ch in REPEATED && readingKana(units, from, at, run.single) === unit.ch) return true;
+  return !!unit.ny || (!!unit.nAfterVowel && !context.trustN);
+}
 
 /** Every way the reading fits along the runs, up to `CAP`. */
-function fits(runs: Run[], units: Unit[]): Fit[] {
+function fits(runs: Run[], units: Unit[], context: Context = { trustN: false, afterWord: false }): Fit[] {
+  const firstKanji = runs.findIndex((run) => run.kanji);
   const found: Fit[] = [];
   const dead = new Set<number>();
   const ends: number[] = [];
@@ -265,7 +299,7 @@ function fits(runs: Run[], units: Unit[]): Fit[] {
       let held = unsure;
       for (let end = pos + 1; end <= units.length; end++) {
         if (!isKana(units[end - 1].ch)) break;
-        held ||= unsureKana(units, pos, end - 1);
+        held ||= unsureKana(units, pos, end - 1, run, context.afterWord && r === firstKanji, context);
         ends.push(end);
         if (go(r + 1, end, held)) any = true;
         ends.pop();
@@ -284,7 +318,7 @@ function partsOf(runs: Run[], units: Unit[], fit: Fit): RubyPart[] {
     if (!run.kanji) return { text: run.text };
     const from = r ? fit.ends[r - 1] : 0;
     let reading = '';
-    for (let at = from; at < fit.ends[r]; at++) reading += readingKana(units, from, at);
+    for (let at = from; at < fit.ends[r]; at++) reading += readingKana(units, from, at, run.single);
     return { text: run.text, reading };
   });
 }
@@ -297,30 +331,44 @@ export function alignments(surface: string, kana: string): RubyPart[][] {
 }
 
 /** The one fitting alignment of the romaji along the word, with the runs and units it was made from. */
-function solve(surface: string, romaji: string): { runs: Run[]; units: Unit[]; fit: Fit } | null {
+function solve(surface: string, romaji: string, context: Context): { runs: Run[]; units: Unit[]; fit: Fit } | null {
   const runs = runsOf(surface);
   if (!runs.some((run) => run.kanji)) return null;
   const units = readingUnits(surface, romaji);
   if (!units) return null;
-  const found = fits(runs, units);
+  const found = fits(runs, units, context);
   if (found.length !== 1 || found[0].unsure) return null;
   return { runs, units, fit: found[0] };
 }
 
 /** Readings for a word's kanji from its romaji, or null when it has no kanji, nothing fits, or more than one way does. */
-export function rubyFor(surface: string, romaji: string): RubyPart[] | null {
-  const solved = solve(surface, romaji);
+export function rubyFor(surface: string, romaji: string, options: FuriganaOptions = {}): RubyPart[] | null {
+  return ruby(surface, romaji, { trustN: !!options.trustN, afterWord: false });
+}
+
+function ruby(surface: string, romaji: string, context: Context): RubyPart[] | null {
+  const solved = solve(surface, romaji, context);
   return solved ? partsOf(solved.runs, solved.units, solved.fit) : null;
 }
 
 const words = (pieces: Piece[]) => pieces.filter((p) => p.kind === 'word');
+
+/** Whether a song's romanization writes n' for ん before a vowel, so a bare n before a vowel can be trusted. */
+export function songUsesApostrophes(lines: { roman: Piece[] | null }[]): boolean {
+  return lines.some((line) => line.roman?.some((p) => p.kind === 'word' && /n['’]/i.test(p.text)));
+}
 
 /**
  * Ruby for each piece of a line, paired with the romanized words that have the same begin and end. When they don't
  * pair one to one, the whole line is aligned against the whole romanization and cut back at the pieces; if that
  * fails, every piece gets null.
  */
-export function furiganaForLine(original: Piece[], roman: Piece[] | null): (RubyPart[] | null)[] {
+export function furiganaForLine(
+  original: Piece[],
+  roman: Piece[] | null,
+  options: FuriganaOptions = {},
+): (RubyPart[] | null)[] {
+  const trustN = !!options.trustN;
   const none = original.map(() => null);
   if (!roman) return none;
   const romanWords = words(roman);
@@ -331,14 +379,18 @@ export function furiganaForLine(original: Piece[], roman: Piece[] | null): (Ruby
   });
   const paired = pairs.filter((p) => p !== undefined);
   if (paired.every((p) => p) && new Set(paired).size === romanWords.length && paired.length === romanWords.length) {
-    return original.map((piece, i) => (piece.kind === 'word' ? rubyFor(piece.text, pairs[i]?.text ?? '') : null));
+    return original.map((piece, i) =>
+      piece.kind === 'word'
+        ? ruby(piece.text, pairs[i]?.text ?? '', { trustN, afterWord: original[i - 1]?.kind === 'word' })
+        : null,
+    );
   }
-  return wholeLine(original, romanWords.map((w) => w.text).join(' ')) ?? none;
+  return wholeLine(original, romanWords.map((w) => w.text).join(' '), trustN) ?? none;
 }
 
-function wholeLine(original: Piece[], romaji: string): (RubyPart[] | null)[] | null {
+function wholeLine(original: Piece[], romaji: string, trustN: boolean): (RubyPart[] | null)[] | null {
   const texts = original.map((p) => (p.kind === 'word' ? p.text : ' '));
-  const solved = solve(texts.join(''), romaji);
+  const solved = solve(texts.join(''), romaji, { trustN, afterWord: false });
   if (!solved) return null;
   const parts = partsOf(solved.runs, solved.units, solved.fit).map((part, r) => ({ ...part, start: solved.runs[r].start }));
   const out: (RubyPart[] | null)[] = [];

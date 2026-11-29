@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alignments, furiganaForLine, romajiToHiragana, rubyFor } from './furigana';
+import { alignments, furiganaForLine, romajiToHiragana, rubyFor, songUsesApostrophes } from './furigana';
 import type { Piece } from './ttml';
 
 const word = (text: string, begin: number, end: number): Piece => ({ kind: 'word', text, begin, end });
@@ -62,6 +62,24 @@ describe('rubyFor', () => {
     expect(rubyFor('恥ずかしい', 'hazukashii')).toEqual([{ text: '恥', reading: 'は' }, { text: 'ずかしい' }]);
   });
 
+  it('keeps 連呼 to a single kanji: across two, ち+じ and つ+ず are unsure', () => {
+    expect(rubyFor('地上', 'chijou')).toBeNull();
+    expect(rubyFor('知事', 'chiji')).toBeNull();
+  });
+
+  it('distrusts an n after a vowel past a reading\'s first kana, unless the song writes n\' for ん', () => {
+    expect(rubyFor('今夜', 'konya')).toBeNull();
+    expect(rubyFor('今夜', 'konya', { trustN: true })).toBeNull();
+    expect(rubyFor('恋愛', 'renai')).toBeNull();
+    expect(rubyFor('恋愛', "ren'ai", { trustN: true })).toEqual([{ text: '恋愛', reading: 'れんあい' }]);
+    expect(rubyFor('花', 'hana')).toBeNull();
+    expect(rubyFor('花', 'hana', { trustN: true })).toEqual([{ text: '花', reading: 'はな' }]);
+    expect(rubyFor('悲しい', 'kanashii')).toBeNull();
+    expect(rubyFor('悲しい', 'kanashii', { trustN: true })).toEqual([{ text: '悲', reading: 'かな' }, { text: 'しい' }]);
+    expect(rubyFor('夏', 'natsu')).toEqual([{ text: '夏', reading: 'なつ' }]);
+    expect(rubyFor('夏', 'natsu', { trustN: true })).toEqual([{ text: '夏', reading: 'なつ' }]);
+  });
+
   it('gives nothing when the reading fits two ways', () => {
     expect(rubyFor('好き嫌い', 'sukikirai')).toBeNull();
     expect(alignments('好き嫌い', 'すききらい')).toHaveLength(2);
@@ -73,10 +91,8 @@ describe('rubyFor', () => {
     expect(rubyFor('渡る', '')).toBeNull();
   });
 
-  it('cannot tell a wrong reading that still fits, without a dictionary', () => {
-    // 渡 read as よ fits the kana around it; only a dictionary could refuse it.
-    expect(rubyFor('渡る', 'yoru')).toEqual([{ text: '渡', reading: 'よ' }, { text: 'る' }]);
-  });
+  // A known limit: 渡る/yoru gives 渡=よ, because よ fits the kana around it and only a dictionary could refuse it.
+  it.todo('refuses a wrong reading that still fits (渡る/yoru), once there is a dictionary');
 
   it('matches a long-vowel mark and a loose long vowel in kana', () => {
     expect(rubyFor('光るボール', 'hikaru bōru')).toEqual([{ text: '光', reading: 'ひか' }, { text: 'るボール' }]);
@@ -129,7 +145,27 @@ describe('furiganaForLine', () => {
     expect(furiganaForLine(line, [word('mata ashita', 1, 3)])).toEqual([null, null]);
   });
 
+  it('distrusts じ/ず starting a piece that follows another word directly', () => {
+    const chars = [word('気', 1, 2), word('付', 2, 3), word('く', 3, 4)];
+    const roman = [word('ki', 1, 2), word('zu', 2, 3), word('ku', 3, 4)];
+    expect(furiganaForLine(chars, roman)).toEqual([[{ text: '気', reading: 'き' }], null, null]);
+  });
+
+  it('passes trustN through', () => {
+    const flower = [word('花', 1, 2)];
+    expect(furiganaForLine(flower, [word('hana', 1, 2)])).toEqual([null]);
+    expect(furiganaForLine(flower, [word('hana', 1, 2)], { trustN: true })).toEqual([[{ text: '花', reading: 'はな' }]]);
+  });
+
   it('gives nothing without a romanization', () => {
     expect(furiganaForLine(line, null)).toEqual([null, null]);
+  });
+});
+
+describe('songUsesApostrophes', () => {
+  it("is true when any roman word writes n'", () => {
+    expect(songUsesApostrophes([{ roman: [word("ren'ai", 1, 2)] }])).toBe(true);
+    expect(songUsesApostrophes([{ roman: null }, { roman: [word("KIN'EN", 1, 2)] }])).toBe(true);
+    expect(songUsesApostrophes([{ roman: [word('renai', 1, 2)] }, { roman: null }])).toBe(false);
   });
 });
