@@ -379,17 +379,17 @@ input::placeholder { color: var(--unsung); }
 .other-name { color: var(--quiet); font-weight: 400; }
 .center-zone { display: grid; gap: .15rem; min-width: 0; }
 .transport { display: flex; align-items: center; justify-content: center; gap: .6rem; }
-:is(.transport, .floating-controls) .icon-button { color: var(--hide); }
-:is(.transport, .floating-controls) .icon-button:disabled { color: var(--unsung); }
+.transport .icon-button { color: var(--hide); }
+.transport .icon-button:disabled { color: var(--unsung); }
 /* Shuffle and repeat are quiet until they are on; then they are brass, like everything that is "now". */
-:is(.transport, .floating-controls) .icon-button[aria-pressed] { color: var(--quiet); }
-:is(.transport, .floating-controls) .icon-button[aria-pressed]:hover { color: var(--hide); }
-:is(.transport, .floating-controls) .icon-button[aria-pressed="true"] { color: var(--brass); }
+.transport .icon-button[aria-pressed] { color: var(--quiet); }
+.transport .icon-button[aria-pressed]:hover { color: var(--hide); }
+.transport .icon-button[aria-pressed="true"] { color: var(--brass); }
 /*
  * Play is the drum: a disc the colour of the drumhead, with the brass tacks that hold the skin around its rim.
  * Pressing it gives a little, as a struck head does.
  */
-:is(.transport, .floating-controls) .play {
+.transport .play {
   position: relative;
   width: 2.9rem;
   height: 2.9rem;
@@ -397,7 +397,7 @@ input::placeholder { color: var(--unsung); }
   color: var(--night);
   transition: transform .08s;
 }
-:is(.transport, .floating-controls) .play::before {
+.transport .play::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -406,9 +406,9 @@ input::placeholder { color: var(--unsung); }
   -webkit-mask: radial-gradient(circle closest-side, transparent 0 78%, #000 80% 92%, transparent 94%);
   mask: radial-gradient(circle closest-side, transparent 0 78%, #000 80% 92%, transparent 94%);
 }
-:is(.transport, .floating-controls) .play svg { position: relative; }
-:is(.transport, .floating-controls) .play:hover { background: #fff; color: var(--night); }
-:is(.transport, .floating-controls) .play:active { transform: scale(.94); }
+.transport .play svg { position: relative; }
+.transport .play:hover { background: #fff; color: var(--night); }
+.transport .play:active { transform: scale(.94); }
 .seek-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .7rem; align-items: center; }
 .seek-row output { font-variant-numeric: tabular-nums; color: var(--quiet); font-size: .75rem; min-width: 2.2rem; }
 .seek-row output:first-child { text-align: right; }
@@ -498,7 +498,7 @@ body.floating { margin: 0; background: var(--night); color: var(--hide); }
 .floating-controls .volume { grid-column: 1 / -1; width: auto; }
 body.floating .lyrics { padding: 1rem 1rem 70vh; font-size: clamp(1.15rem, .8rem + 2.6vw, 1.9rem); }
 body.floating .lyrics::before, body.floating .lyrics::after { display: none; }
-body.floating .line { scroll-margin-top: 10rem; }
+body.floating .line { scroll-margin-top: 11rem; }
 body.floating .part { grid-template-columns: 1fr; margin-bottom: 1.1em; }
 body.floating .lines { grid-column: 1; }
 body.floating .part-name { padding-top: 0; }
@@ -691,8 +691,8 @@ body.floating .part-name { padding-top: 0; }
   .bar { grid-template-columns: auto 1fr auto; gap: .5rem .25rem; padding-bottom: max(.8rem, env(safe-area-inset-bottom)); }
   .now-zone { grid-column: 1 / -1; }
   .center-zone { display: contents; }
-  .seek-row { grid-column: 1 / -1; grid-row: 2; }
-  .transport { grid-column: 2; grid-row: 3; gap: .3rem; }
+  .bar .seek-row { grid-column: 1 / -1; grid-row: 2; }
+  .bar .transport { grid-column: 2; grid-row: 3; gap: .3rem; }
   .side-zone { display: contents; }
   .options { grid-column: 1; grid-row: 3; }
   .side-zone > .icon-button { grid-column: 3; grid-row: 3; }
@@ -705,8 +705,8 @@ body.floating .part-name { padding-top: 0; }
   .extras-airplay { display: block; }
   .extras-volume { display: block; }
   .extras-volume .volume { width: 100%; }
-  :is(.transport, .floating-controls) .play { width: 3.4rem; height: 3.4rem; }
-  :is(.transport, .floating-controls) .play svg { width: 1.6rem; height: 1.6rem; }
+  .transport .play { width: 3.4rem; height: 3.4rem; }
+  .transport .play svg { width: 1.6rem; height: 1.6rem; }
   .icon-button { width: 2.5rem; height: 2.5rem; }
   .songs { inset: 0; width: 100%; z-index: 10; border-left: 0; }
 }
@@ -716,7 +716,7 @@ body.floating .part-name { padding-top: 0; }
   .song { padding-block: .7rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .line, .translation, :is(.transport, .floating-controls) .play, .tile .cover { transition: none; }
+  .line, .translation, .transport .play, .tile .cover { transition: none; }
 }
 
 /* Choosing the song whose lyrics another song takes. */
