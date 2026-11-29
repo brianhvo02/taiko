@@ -325,8 +325,17 @@ test('the lyrics float in a window of their own, where the browser has one', asy
   // The same lyrics, with the song's name over them, following the song from there.
   await expect(floating.locator('.floating-title')).toHaveText('紙の灯籠');
   await expect(floating.locator('.lyrics .line')).toHaveCount(3);
-  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  // The window has its own controls: play, pause, seek and volume, all driving the page's player.
+  await floating.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(floating.locator('.lyrics .line').first()).toHaveAttribute('data-state', 'active', { timeout: 10_000 });
+  await floating.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  await floating.getByLabel('Position in song').fill('30');
+  await expect.poll(() => shown(page)).toBeGreaterThan(29.5);
+  await floating.getByLabel('Volume').fill('0.2');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { taikoStore: { getSnapshot(): { volume: number } } }).taikoStore.getSnapshot().volume)).toBeCloseTo(0.2);
+  await floating.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(floating.locator('.floating-title')).toHaveText('紙の灯籠');
   // Pressing a line there moves the song.
   await floating.locator('.lyrics .line').nth(2).click();
   await expect.poll(() => shown(page)).toBeGreaterThan(29.8);

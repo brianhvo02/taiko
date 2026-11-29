@@ -1,0 +1,165 @@
+import { useEffect, useRef } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
+import type { Snapshot } from '../player/store';
+import { store } from '../player/store';
+import { formatTime } from './format';
+
+/** The bar's icons, drawn on a 24-unit grid in the text colour. A button's name comes from its hidden label. */
+const SPEAKER = <path d="M3 9.5v5a1 1 0 0 0 1 1h3.2l4.15 3.32A1 1 0 0 0 13 18V6a1 1 0 0 0-1.65-.78L7.2 8.5H4a1 1 0 0 0-1 1Z" />;
+export const ICONS = {
+  play: <path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z" />,
+  pause: <path d="M6.5 4h3A1.5 1.5 0 0 1 11 5.5v13A1.5 1.5 0 0 1 9.5 20h-3A1.5 1.5 0 0 1 5 18.5v-13A1.5 1.5 0 0 1 6.5 4Zm8 0h3A1.5 1.5 0 0 1 19 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-3a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 14.5 4Z" />,
+  previous: <path d="M5 5a1 1 0 0 1 2 0v5.7l10.45-6.53A1 1 0 0 1 19 5.02v13.96a1 1 0 0 1-1.55.85L7 13.3V19a1 1 0 0 1-2 0V5Z" />,
+  next: <path d="M19 5a1 1 0 0 0-2 0v5.7L6.55 4.17A1 1 0 0 0 5 5.02v13.96a1 1 0 0 0 1.55.85L17 13.3V19a1 1 0 0 0 2 0V5Z" />,
+  volume: (
+    <>
+      {SPEAKER}
+      <path d="M15.8 8.3a.9.9 0 0 1 1.27.03 5.3 5.3 0 0 1 0 7.34.9.9 0 1 1-1.3-1.24 3.5 3.5 0 0 0 0-4.86.9.9 0 0 1 .03-1.27Z" />
+      <path d="M18.4 5.6a.9.9 0 0 1 1.27.05 9.3 9.3 0 0 1 0 12.7.9.9 0 1 1-1.32-1.22 7.5 7.5 0 0 0 0-10.26.9.9 0 0 1 .05-1.27Z" />
+    </>
+  ),
+  muted: (
+    <>
+      {SPEAKER}
+      <path d="M16.14 9.14a.9.9 0 0 1 1.27 0L19 10.73l1.59-1.59a.9.9 0 1 1 1.27 1.27L20.27 12l1.59 1.59a.9.9 0 1 1-1.27 1.27L19 13.27l-1.59 1.59a.9.9 0 1 1-1.27-1.27L17.73 12l-1.59-1.59a.9.9 0 0 1 0-1.27Z" />
+    </>
+  ),
+  options: (
+    <>
+      <path d="M4 7a1 1 0 0 1 1-1h6.18a3 3 0 0 1 5.64 0H19a1 1 0 1 1 0 2h-2.18a3 3 0 0 1-5.64 0H5a1 1 0 0 1-1-1Zm10-1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" />
+      <path d="M4 17a1 1 0 0 1 1-1h2.18a3 3 0 0 1 5.64 0H19a1 1 0 1 1 0 2h-6.18a3 3 0 0 1-5.64 0H5a1 1 0 0 1-1-1Zm6-1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" />
+    </>
+  ),
+  shuffle: (
+    <>
+      <path d="M3 7a1 1 0 0 1 1-1h2.34a5 5 0 0 1 4.16 2.22l3.66 5.5A3 3 0 0 0 16.66 15H17.59l-.800-.790a1 1 0 0 1 1.42-1.42l2.5 2.5a1 1 0 0 1 0 1.42l-2.5 2.5a1 1 0 1 1-1.42-1.42l.800-.790h-.930a5 5 0 0 1-4.16-2.22l-3.66-5.5A3 3 0 0 0 6.34 8H4a1 1 0 0 1-1-1Z" />
+      <path d="M16.79 5.21a1 1 0 0 1 1.42 0l2.5 2.5a1 1 0 0 1 0 1.42l-2.5 2.5a1 1 0 1 1-1.42-1.42l.800-.790h-.930a3 3 0 0 0-2.16.920l-1.2-1.8A5 5 0 0 1 16.66 7H17.59l-.800-.790a1 1 0 0 1 0-1ZM3 17a1 1 0 0 1 1-1h2.34a3 3 0 0 0 2.16-.920l1.2 1.8A5 5 0 0 1 6.34 18H4a1 1 0 0 1-1-1Z" />
+    </>
+  ),
+  repeat: <path d="M16.29 2.79a1 1 0 0 1 1.42 0l2.5 2.5a1 1 0 0 1 0 1.42l-2.5 2.5a1 1 0 1 1-1.42-1.42L17.09 7H8a3 3 0 0 0-3 3v1a1 1 0 1 1-2 0v-1a5 5 0 0 1 5-5h9.09l-.800-.790a1 1 0 0 1 0-1.42ZM20 12a1 1 0 0 1 1 1v1a5 5 0 0 1-5 5H6.91l.800.79a1 1 0 1 1-1.42 1.42l-2.5-2.5a1 1 0 0 1 0-1.42l2.5-2.5a1 1 0 0 1 1.42 1.42L6.91 17H16a3 3 0 0 0 3-3v-1a1 1 0 0 1 1-1Z" />,
+  repeatOne: (
+    <>
+      <path d="M16.29 2.79a1 1 0 0 1 1.42 0l2.5 2.5a1 1 0 0 1 0 1.42l-2.5 2.5a1 1 0 1 1-1.42-1.42L17.09 7H8a3 3 0 0 0-3 3v1a1 1 0 1 1-2 0v-1a5 5 0 0 1 5-5h9.09l-.800-.790a1 1 0 0 1 0-1.42ZM20 12a1 1 0 0 1 1 1v1a5 5 0 0 1-5 5H6.91l.800.79a1 1 0 1 1-1.42 1.42l-2.5-2.5a1 1 0 0 1 0-1.42l2.5-2.5a1 1 0 0 1 1.42 1.42L6.91 17H16a3 3 0 0 0 3-3v-1a1 1 0 0 1 1-1Z" />
+      <path d="M11.3 9.6a.900.9 0 0 1 1.6.560v4.24a.900.9 0 1 1-1.8 0v-2.33l-.300.19a.900.9 0 0 1-.960-1.52l1.46-.940Z" />
+    </>
+  ),
+  // Four corners pulling outward: the whole screen.
+  expand: <path d="M4 5a1 1 0 0 1 1-1h4a1 1 0 1 1 0 2H6v3a1 1 0 1 1-2 0V5Zm10 0a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v4a1 1 0 1 1-2 0V6h-3a1 1 0 0 1-1-1ZM5 14a1 1 0 0 1 1 1v3h3a1 1 0 1 1 0 2H5a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Zm14 0a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 1 1 0-2h3v-3a1 1 0 0 1 1-1Z" />,
+  // A window with a smaller one set in its corner.
+  float: <path d="M5 4h14a2 2 0 0 1 2 2v5a1 1 0 1 1-2 0V6H5v12h4a1 1 0 1 1 0 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm8 9h7a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1Z" />,
+  heart: <path d="M12 20.3 4.9 13.4a4.9 4.9 0 0 1 0-7 5 5 0 0 1 7.1 0 5 5 0 0 1 7.1 0 4.9 4.9 0 0 1 0 7L12 20.3Zm0-2.8 5.7-5.5a2.9 2.9 0 0 0 0-4.2 3 3 0 0 0-4.2 0L12 9.2l-1.5-1.4a3 3 0 0 0-4.2 0 2.9 2.9 0 0 0 0 4.2L12 17.5Z" />,
+  heartOn: <path d="M12 20.3 4.9 13.4a4.9 4.9 0 0 1 0-7 5 5 0 0 1 7.1 0 5 5 0 0 1 7.1 0 4.9 4.9 0 0 1 0 7L12 20.3Z" />,
+  // A screen with a triangle rising into it: where the sound can be sent.
+  airplay: <path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-1.6l-1.7-2H19V6H5v9h3.3l-1.7 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm7 9.4 5.1 6.1a.3.3 0 0 1-.23.5H7.13a.3.3 0 0 1-.23-.5L12 13.4Z" />,
+  songs: <path d="M4 6.5a1.25 1.25 0 1 1 2.5 0 1.25 1.25 0 0 1-2.5 0ZM9 5.5h10a1 1 0 1 1 0 2H9a1 1 0 0 1 0-2ZM4 12a1.25 1.25 0 1 1 2.5 0A1.25 1.25 0 0 1 4 12Zm5-1h10a1 1 0 1 1 0 2H9a1 1 0 1 1 0-2Zm-5 6.5a1.25 1.25 0 1 1 2.5 0 1.25 1.25 0 0 1-2.5 0Zm5-1h10a1 1 0 1 1 0 2H9a1 1 0 1 1 0-2Z" />,
+} satisfies Record<string, ReactNode>;
+
+interface IconButtonProps {
+  icon: keyof typeof ICONS;
+  label: string;
+  className?: string;
+  onClick: () => void;
+  disabled?: boolean;
+  pressed?: boolean;
+  expanded?: boolean;
+  controls?: string;
+}
+
+export function IconButton(props: IconButtonProps) {
+  return (
+    <button
+      type="button"
+      className={`icon-button ${props.className ?? ''}`.trim()}
+      onClick={props.onClick}
+      disabled={props.disabled}
+      title={props.label}
+      aria-pressed={props.pressed}
+      aria-expanded={props.expanded}
+      aria-controls={props.controls}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[props.icon]}</svg>
+      <span className="sr-only">{props.label}</span>
+    </button>
+  );
+}
+
+/** How much of a slider's track is filled, for the stylesheet. */
+const fillOf = (value: number, max: number) => `${max > 0 ? Math.min(100, (value / max) * 100) : 0}%`;
+
+/** The seek bar and the clock, following the audio every frame of the window they are in, without re-rendering. */
+export function SeekBar({ snap, win }: { snap: Snapshot; win: Window }) {
+  const seekRef = useRef<HTMLInputElement>(null);
+  const elapsedRef = useRef<HTMLOutputElement>(null);
+  const dragging = useRef(false);
+
+  useEffect(() => {
+    let frame = 0;
+    let shownSecond = -1;
+    const tick = () => {
+      const time = store.position();
+      const seek = seekRef.current;
+      if (seek) {
+        if (!dragging.current) seek.value = String(time);
+        seek.style.setProperty('--fill', fillOf(Number(seek.value), Number(seek.max)));
+      }
+      const second = Math.floor(time);
+      if (second !== shownSecond && elapsedRef.current) {
+        shownSecond = second;
+        elapsedRef.current.textContent = formatTime(second);
+      }
+      frame = win.requestAnimationFrame(tick);
+    };
+    frame = win.requestAnimationFrame(tick);
+    const release = () => { dragging.current = false; };
+    win.addEventListener('pointerup', release);
+    return () => {
+      win.cancelAnimationFrame(frame);
+      win.removeEventListener('pointerup', release);
+    };
+  }, [win]);
+
+  return (
+    <div className="seek-row">
+      <output ref={elapsedRef}>0:00</output>
+      <input
+        ref={seekRef}
+        type="range"
+        min={0}
+        max={snap.duration || 1}
+        step={0.01}
+        defaultValue={0}
+        aria-label="Position in song"
+        disabled={!snap.duration}
+        onPointerDown={() => { dragging.current = true; }}
+        onChange={(e) => store.seek(Number(e.currentTarget.value))}
+      />
+      <output>{formatTime(snap.duration)}</output>
+    </div>
+  );
+}
+
+/** Mute and the volume slider, where the page can set the volume at all. */
+export function VolumeControl({ snap }: { snap: Snapshot }) {
+  if (!snap.canSetVolume) return null;
+  const level = snap.muted ? 0 : snap.volume;
+  return (
+    <div className="volume">
+      <IconButton icon={level === 0 ? 'muted' : 'volume'} label={snap.muted ? 'Unmute' : 'Mute'} pressed={snap.muted} onClick={() => store.toggleMute()} />
+      <input
+        type="range"
+        min={0}
+        max={1}
+        step={0.01}
+        value={level}
+        style={{ '--fill': fillOf(level, 1) } as CSSProperties}
+        aria-label="Volume"
+        onChange={(e) => store.setVolume(Number(e.currentTarget.value))}
+      />
+    </div>
+  );
+}
+
+/** Play and pause: the drumhead. */
+export function PlayButton({ snap, disabled }: { snap: Snapshot; disabled?: boolean }) {
+  return <IconButton icon={snap.playing ? 'pause' : 'play'} label={snap.playing ? 'Pause' : 'Play'} className="play" disabled={disabled} onClick={() => store.toggle()} />;
+}

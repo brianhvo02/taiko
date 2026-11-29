@@ -2,7 +2,9 @@ import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import type { Snapshot } from '../player/store';
 import { LyricsView } from './LyricsView';
+import { store } from '../player/store';
 import { nowPlaying } from './format';
+import { IconButton, PlayButton, SeekBar, VolumeControl } from './PlaybackControls';
 
 /** The browser's way of opening a small window that stays above the others (Chrome and Edge on a computer). */
 interface PictureInPicture {
@@ -49,13 +51,35 @@ export function FloatingLyrics({ snap, win, onClosed }: { snap: Snapshot; win: W
     win.document.body.className = ['floating', !snap.showRoman && 'no-roman', !snap.showTranslation && 'no-translation'].filter(Boolean).join(' ');
   }, [win, snap.showRoman, snap.showTranslation]);
 
+  // Space plays and pauses here too, unless the listener is on a slider or another control that takes it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement).tagName;
+      if (e.key === ' ' && tag !== 'INPUT' && tag !== 'SELECT' && tag !== 'TEXTAREA' && tag !== 'BUTTON') { e.preventDefault(); store.toggle(); }
+    };
+    win.addEventListener('keydown', onKey);
+    return () => win.removeEventListener('keydown', onKey);
+  }, [win]);
+
   const now = nowPlaying(snap);
+  const idle = !snap.currentId;
   return createPortal(
     <>
-      <header className="floating-head">
-        <span className="floating-title">{now?.title ?? 'Nothing is playing'}</span>
-        {now?.artist && <span className="floating-artist">{now.artist}</span>}
-      </header>
+      <div className="floating-top">
+        <header className="floating-head">
+          <span className="floating-title">{now?.title ?? 'Nothing is playing'}</span>
+          {now?.artist && <span className="floating-artist">{now.artist}</span>}
+        </header>
+        <div className="floating-controls">
+          <div className="transport">
+            <IconButton icon="previous" label="Previous" disabled={idle} onClick={() => store.step(-1)} />
+            <PlayButton snap={snap} disabled={idle} />
+            <IconButton icon="next" label="Next" disabled={idle} onClick={() => store.step(1)} />
+          </div>
+          <SeekBar snap={snap} win={win} />
+          <VolumeControl snap={snap} />
+        </div>
+      </div>
       {snap.song
         ? <LyricsView song={snap.song} />
         : <p className="floating-note">{snap.lyricsLoading ? 'Loading lyrics' : snap.currentTrack ? 'This song has no lyrics yet.' : 'Choose a song in Taiko and its lyrics show here.'}</p>}
