@@ -155,12 +155,20 @@ input::placeholder { color: var(--unsung); }
 /* A translation has no word timings, so the whole sentence lights up with its line. */
 .translation { font-weight: 400; color: var(--unsung); transition: color .35s; }
 .line[data-state="active"] .translation, .line[data-state="past"] .translation { color: var(--hide); }
-.no-roman .roman, .no-translation .translation { display: none; }
+.no-roman .roman, .no-translation .translation, .no-furigana rt { display: none; }
+/* Furigana are the lyric's own face and colour, small and over the kanji; the word's fill runs through them. */
+rt { font-family: var(--lyric-face); font-weight: 500; font-size: .4em; line-height: 1; }
+ruby { ruby-position: over; }
+.has-furigana .original:has(rt) { line-height: 1.9; }
+.no-furigana .has-furigana .original:has(rt) { line-height: inherit; }
 /* A sung word fills from the left, hide behind a brass leading edge. --p runs from 0 to 1. */
 .w {
   --p: 0;
   --edge: calc(var(--p) * 130% - 30%);
   color: transparent;
+}
+/* A reading sits outside the word's own box, where the word's background doesn't reach, so it paints the same fill itself. */
+.w, .w rt {
   background: linear-gradient(90deg, var(--hide) var(--edge), var(--brass) calc(var(--edge) + 15%), var(--unsung) calc(var(--edge) + 30%));
   -webkit-background-clip: text;
   background-clip: text;

@@ -71,13 +71,19 @@ describe('settings', () => {
     expect(loadSettings(memory({ [KEYS.settings]: JSON.stringify({ repeat: 'sometimes', shuffle: 'yes', showRoman: 0, sweepLines: 'please', seekOnLine: 'no' }) }))).toEqual(DEFAULT_SETTINGS);
   });
 
+  it('keeps the furigana switch, off by default', () => {
+    expect(DEFAULT_SETTINGS.showFurigana).toBe(false);
+    expect(loadSettings(memory({ [KEYS.settings]: JSON.stringify({ showFurigana: true }) })).showFurigana).toBe(true);
+    expect(loadSettings(memory({ [KEYS.settings]: JSON.stringify({ showFurigana: 'yes' }) })).showFurigana).toBe(false);
+  });
+
   it('come back as they were saved', () => {
     const store = memory();
-    saveSettings({ showRoman: false, showTranslation: true, repeat: 'one', shuffle: true, sweepLines: true, seekOnLine: false, levelVolume: false, crossfade: 6, gapless: true }, store);
-    expect(loadSettings(store)).toEqual({ showRoman: false, showTranslation: true, repeat: 'one', shuffle: true, sweepLines: true, seekOnLine: false, levelVolume: false, crossfade: 6, gapless: true });
+    saveSettings({ showRoman: false, showFurigana: true, showTranslation: true, repeat: 'one', shuffle: true, sweepLines: true, seekOnLine: false, levelVolume: false, crossfade: 6, gapless: true }, store);
+    expect(loadSettings(store)).toEqual({ showRoman: false, showFurigana: true, showTranslation: true, repeat: 'one', shuffle: true, sweepLines: true, seekOnLine: false, levelVolume: false, crossfade: 6, gapless: true });
     // A setting added later is at its default in what an older visit stored.
     store.setItem(KEYS.settings, JSON.stringify({ showRoman: false, repeat: 'all' }));
-    expect(loadSettings(store)).toEqual({ showRoman: false, showTranslation: true, repeat: 'all', shuffle: false, sweepLines: false, seekOnLine: true, levelVolume: true, crossfade: 0, gapless: false });
+    expect(loadSettings(store)).toEqual({ showRoman: false, showFurigana: false, showTranslation: true, repeat: 'all', shuffle: false, sweepLines: false, seekOnLine: true, levelVolume: true, crossfade: 0, gapless: false });
   });
 
   it('survive a storage that refuses to write', () => {

@@ -115,6 +115,7 @@ export interface Snapshot {
   /** Seconds the lyrics are shifted; positive shows them later. */
   offset: number;
   showRoman: boolean;
+  showFurigana: boolean;
   showTranslation: boolean;
   notice: string;
   pairing: Pairing | null;
@@ -1187,8 +1188,8 @@ class PlayerStore {
   }
 
   private keepSettings(): void {
-    const { showRoman, showTranslation, repeat, shuffle, sweepLines, seekOnLine, levelVolume, crossfade, gapless } = this.snapshot;
-    saveSettings({ showRoman, showTranslation, repeat, shuffle, sweepLines, seekOnLine, levelVolume, crossfade, gapless });
+    const { showRoman, showFurigana, showTranslation, repeat, shuffle, sweepLines, seekOnLine, levelVolume, crossfade, gapless } = this.snapshot;
+    saveSettings({ showRoman, showFurigana, showTranslation, repeat, shuffle, sweepLines, seekOnLine, levelVolume, crossfade, gapless });
   }
 
   /** Opens Safari's list of AirPlay speakers and screens. */
@@ -2105,6 +2106,7 @@ class PlayerStore {
   }
 
   setShowRoman(showRoman: boolean): void { this.set({ showRoman }); this.keepSettings(); }
+  setShowFurigana(showFurigana: boolean): void { this.set({ showFurigana }); this.keepSettings(); }
   setShowTranslation(showTranslation: boolean): void { this.set({ showTranslation }); this.keepSettings(); }
   setSweepLines(sweepLines: boolean): void { this.set({ sweepLines }); this.keepSettings(); }
   setSeekOnLine(seekOnLine: boolean): void { this.set({ seekOnLine }); this.keepSettings(); }

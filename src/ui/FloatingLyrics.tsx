@@ -48,8 +48,8 @@ export function FloatingLyrics({ snap, win, onClosed }: { snap: Snapshot; win: W
   }, [win, onClosed]);
   // The window shows what the page's switches say: romanization and translation on or off.
   useEffect(() => {
-    win.document.body.className = ['floating', !snap.showRoman && 'no-roman', !snap.showTranslation && 'no-translation'].filter(Boolean).join(' ');
-  }, [win, snap.showRoman, snap.showTranslation]);
+    win.document.body.className = ['floating', !snap.showRoman && 'no-roman', !snap.showFurigana && 'no-furigana', !snap.showTranslation && 'no-translation'].filter(Boolean).join(' ');
+  }, [win, snap.showRoman, snap.showFurigana, snap.showTranslation]);
 
   // Space plays and pauses here too, unless the listener is on a slider or another control that takes it.
   useEffect(() => {

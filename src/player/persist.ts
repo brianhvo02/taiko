@@ -19,6 +19,8 @@ export type QueueSource = { kind: 'device' } | { kind: 'folder'; path: string } 
 
 export interface Settings {
   showRoman: boolean;
+  /** Readings over the kanji, worked out from the romanization. Off unless the listener asks. */
+  showFurigana: boolean;
   showTranslation: boolean;
   repeat: Repeat;
   shuffle: boolean;
@@ -61,7 +63,7 @@ export const KEYS = {
   session: 'taiko:session',
 } as const;
 
-export const DEFAULT_SETTINGS: Settings = { showRoman: true, showTranslation: true, repeat: 'off', shuffle: false, sweepLines: false, seekOnLine: true, levelVolume: true, crossfade: 0, gapless: false };
+export const DEFAULT_SETTINGS: Settings = { showRoman: true, showFurigana: false, showTranslation: true, repeat: 'off', shuffle: false, sweepLines: false, seekOnLine: true, levelVolume: true, crossfade: 0, gapless: false };
 
 /** The most songs' timings kept; the oldest go first. */
 const MAX_OFFSETS = 2000;
@@ -110,6 +112,7 @@ export function loadSettings(store: Store | null = browserStore()): Settings {
   if (!isObject(saved)) return { ...DEFAULT_SETTINGS };
   return {
     showRoman: typeof saved.showRoman === 'boolean' ? saved.showRoman : DEFAULT_SETTINGS.showRoman,
+    showFurigana: saved.showFurigana === true,
     showTranslation: typeof saved.showTranslation === 'boolean' ? saved.showTranslation : DEFAULT_SETTINGS.showTranslation,
     repeat: saved.repeat === 'all' || saved.repeat === 'one' ? saved.repeat : 'off',
     shuffle: saved.shuffle === true,

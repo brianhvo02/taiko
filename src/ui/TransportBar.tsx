@@ -94,6 +94,9 @@ export function TransportBar({ snap, onFindSong, lyricsShown, onFocus, floating,
               {snap.song?.hasRoman && (
                 <label className="toggle"><input type="checkbox" checked={snap.showRoman} onChange={(e) => store.setShowRoman(e.currentTarget.checked)} /> Romanization</label>
               )}
+              {snap.song?.hasRoman && (
+                <label className="toggle"><input type="checkbox" checked={snap.showFurigana} onChange={(e) => store.setShowFurigana(e.currentTarget.checked)} /> Furigana</label>
+              )}
               {snap.song?.hasTranslation && (
                 <label className="toggle"><input type="checkbox" checked={snap.showTranslation} onChange={(e) => store.setShowTranslation(e.currentTarget.checked)} /> Translation</label>
               )}

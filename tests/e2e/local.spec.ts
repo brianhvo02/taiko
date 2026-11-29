@@ -16,6 +16,19 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/');
 });
 
+test('furigana show over kanji when the switch is on', async ({ page }) => {
+  await pick(page, 'Choose files', [lanterns(), ...versions]);
+  const rt = page.locator('.lyrics .line').first().locator('rt').first();
+  await expect(page.locator('.lyrics .line')).toHaveCount(3);
+  await expect(page.locator('.lyrics rt:visible')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Options' }).click();
+  await page.getByLabel('Furigana').check();
+  await expect(rt).toHaveText('かみ');
+  await expect(rt).toBeVisible();
+  await page.getByLabel('Furigana').uncheck();
+  await expect(rt).toBeHidden();
+});
+
 test('plays a song with lyrics combined from three versions and named by the catalog', async ({ page }) => {
   await pick(page, 'Choose files', [lanterns(), ...versions]);
 

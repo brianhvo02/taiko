@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { Piece, Song } from '../lyrics/ttml';
+import { furiganaForLine, songUsesApostrophes } from '../lyrics/furigana';
+import type { RubyPart } from '../lyrics/furigana';
 import { store } from '../player/store';
 
 interface TimedWord {
@@ -17,15 +19,28 @@ interface ShownLine {
   words: TimedWord[];
 }
 
-function row(className: string, pieces: Piece[], words: TimedWord[], language: string): HTMLElement {
+function row(className: string, pieces: Piece[], words: TimedWord[], language: string, ruby?: (RubyPart[] | null)[]): HTMLElement {
   const el = document.createElement('span');
   el.className = className;
   if (language) el.lang = language;
-  for (const piece of pieces) {
+  for (let i = 0; i < pieces.length; i++) {
+    const piece = pieces[i];
     if (piece.kind === 'space') { el.append(' '); continue; }
     const word = document.createElement('span');
     word.className = 'w';
-    word.textContent = piece.text;
+    const parts = ruby?.[i];
+    if (parts) {
+      // The fill is on the word, so a reading fills with its kanji.
+      for (const part of parts) {
+        if (part.reading === undefined) { word.append(part.text); continue; }
+        const r = document.createElement('ruby');
+        r.append(part.text);
+        const rt = document.createElement('rt');
+        rt.textContent = part.reading;
+        r.append(rt);
+        word.append(r);
+      }
+    } else word.textContent = piece.text;
     el.append(word);
     words.push({ begin: piece.begin, end: piece.end, el: word, p: 0 });
   }
@@ -47,6 +62,9 @@ export function LyricsView({ song }: { song: Song }) {
     const win = root.ownerDocument.defaultView ?? window;
     const lines: ShownLine[] = [];
     root.replaceChildren();
+    // Whether the song writes n' for ん decides how far its romanization can be trusted for readings.
+    const trustN = songUsesApostrophes(song.parts.flatMap((part) => part.lines));
+    let anyRuby = false;
 
     for (const part of song.parts) {
       const section = document.createElement('section');
@@ -65,7 +83,9 @@ export function LyricsView({ song }: { song: Song }) {
         el.className = 'line';
         el.dataset.state = 'future';
         const words: TimedWord[] = [];
-        el.append(row('original', line.original, words, song.language));
+        const ruby = furiganaForLine(line.original, line.roman, { trustN });
+        if (ruby.some(Boolean)) anyRuby = true;
+        el.append(row('original', line.original, words, song.language, ruby));
         if (line.roman) el.append(row('roman', line.roman, words, ''));
         if (line.translation) {
           const sentence = document.createElement('span');
@@ -85,6 +105,8 @@ export function LyricsView({ song }: { song: Song }) {
       section.append(holder);
       root.append(section);
     }
+
+    root.classList.toggle('has-furigana', anyRuby);
 
     // Lyrics with no timing are simply there to read: every line lit, none of them a button, nothing following the song.
     if (!song.timed) {

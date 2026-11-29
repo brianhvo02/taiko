@@ -138,7 +138,7 @@ export function App() {
     document.title = track ? `${snap.songInfo?.trackName ?? track.title} - Taiko` : 'Taiko';
   }, [track, snap.songInfo]);
 
-  const classes = ['app', dragging && 'dragging', !snap.showRoman && 'no-roman', !snap.showTranslation && 'no-translation', songsOpen && 'songs-open', track && 'has-bar', focus && 'focus', focus && awake && 'awake']
+  const classes = ['app', dragging && 'dragging', !snap.showRoman && 'no-roman', !snap.showFurigana && 'no-furigana', !snap.showTranslation && 'no-translation', songsOpen && 'songs-open', track && 'has-bar', focus && 'focus', focus && awake && 'awake']
     .filter(Boolean).join(' ');
 
   return (
