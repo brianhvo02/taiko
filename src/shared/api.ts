@@ -44,6 +44,9 @@
  *   POST   moved               paired  MovedRequest -> MovedResponse  (where songs that are gone from their old
  *          place went, for playlists and links made before an album was replaced)
  *   POST   tracks/:id/ticket   paired  TicketRequest (optional body) -> TicketResponse
+ *   PUT    tracks/:id/lyrics-from  paired  LyricsFromRequest -> NasTrack  (404 `unknown-track` when either id doesn't
+ *          resolve; 400 when `from` is `:id`)
+ *   DELETE tracks/:id/lyrics-from  paired -> NasTrack
  *   GET    tracks/:id/lyrics/:index  paired -> the lyrics file's text, as stored
  *   GET    tracks/:id/audio?exp=&sig=  -> the audio file's bytes, with Range support
  *   GET    tracks/:id/audio?exp=&sig=&at=<byte offset>  -> for a FLAC file, a stream that begins at the frame at that
@@ -271,6 +274,14 @@ export interface NasLyricsFile {
   /** The file's name, for display. */
   name: string;
   format: LyricsFormat;
+  /** Set when the file belongs to another song whose lyrics this song borrows. */
+  borrowed?: true;
+}
+
+/** Makes the song `:id` use the lyrics of the song `from`. */
+export interface LyricsFromRequest {
+  /** The id of the song to borrow the lyrics from. */
+  from: string;
 }
 
 export interface NasTrack {
@@ -285,6 +296,8 @@ export interface NasTrack {
   artist: string;
   /** Empty when the file has no album tag. */
   album: string;
+  /** The song whose lyrics this one borrows, when it has been linked to one. */
+  lyricsFrom?: { id: string; title: string; artist: string };
   trackNumber: number | null;
   discNumber: number | null;
   /** Known for FLAC; null where the server can't tell without decoding. */
