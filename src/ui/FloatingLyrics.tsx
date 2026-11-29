@@ -74,7 +74,7 @@ export function FloatingLyrics({ snap, win, onClosed }: { snap: Snapshot; win: W
           <div className="transport">
             <IconButton icon="previous" label="Previous" disabled={idle} onClick={() => store.step(-1)} />
             <PlayButton snap={snap} disabled={idle} />
-            <IconButton icon="next" label="Next" disabled={idle} onClick={() => store.step(1)} />
+            <IconButton icon="next" label="Next" disabled={idle || !store.canGoNext()} onClick={() => store.step(1)} />
           </div>
           <SeekBar snap={snap} win={win} />
           <VolumeControl snap={snap} />

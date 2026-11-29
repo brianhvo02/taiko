@@ -347,8 +347,9 @@ test('the lyrics float in a window of their own, where the browser has one', asy
   await expect.poll(() => shown(page)).toBeGreaterThan(29.5);
   await floating.getByLabel('Volume').fill('0.2');
   await expect.poll(() => page.evaluate(() => (window as unknown as { taikoStore: { getSnapshot(): { volume: number } } }).taikoStore.getSnapshot().volume)).toBeCloseTo(0.2);
-  await floating.getByRole('button', { name: 'Next', exact: true }).click();
-  await expect(floating.locator('.floating-title')).toHaveText('紙の灯籠');
+  // One song and no repeat: there is nothing next, as in the bar.
+  await expect(floating.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
   // Pressing a line there moves the song.
   await floating.locator('.lyrics .line').nth(2).click();
   await expect.poll(() => shown(page)).toBeGreaterThan(29.8);
