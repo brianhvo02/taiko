@@ -1055,11 +1055,33 @@ class PlayerStore {
     if (!pairing || !track.nas || (from && !from.nas)) return;
     try {
       const nas = from ? await setLyricsFrom(pairing, track.nas.id, from.nas!.id) : await clearLyricsFrom(pairing, track.nas.id);
+      // One song can be several Track objects (the album, a search, a queue from a playlist): each takes the answer.
+      // A list holding one is copied, so the screens draw it again; lists that were one list stay one.
+      const copies = new Map<Track[], Track[]>();
+      const renew = (list: Track[]): Track[] => {
+        if (!list.some((t) => t.nas?.id === nas.id)) return list;
+        let copy = copies.get(list);
+        if (!copy) {
+          for (const t of list) if (t.nas?.id === nas.id) t.nas = nas;
+          copy = [...list];
+          copies.set(list, copy);
+        }
+        return copy;
+      };
       track.nas = nas;
-      if (this.current()?.id === track.id) {
-        this.identified.delete(track.id);
+      const { tracks, queue, currentTrack, nasFolder, album, searchTracks, lyricsFromFor } = this.snapshot;
+      for (const one of [currentTrack, lyricsFromFor]) if (one?.nas?.id === nas.id) one.nas = nas;
+      const patch: Partial<Snapshot> = { tracks: renew(tracks), queue: renew(queue), searchTracks: renew(searchTracks) };
+      if (nasFolder) patch.nasFolder = { ...nasFolder, tracks: renew(nasFolder.tracks) };
+      if (album) patch.album = { ...album, tracks: renew(album.tracks) };
+      // A song kept on this device plays its kept lyrics, so the change shows only once it is kept again.
+      if (track.keptLyrics || (currentTrack?.nas?.id === nas.id && currentTrack.keptLyrics) || this.snapshot.offline.ids.includes(nas.id)) patch.notice = 'Keep the album again to take these lyrics offline.';
+      this.set(patch);
+      this.identified.delete(track.id);
+      const current = this.current();
+      if (current?.nas?.id === nas.id) {
         this.set({ lyricsLoading: true });
-        await this.loadLyrics(track, ++this.loadRun);
+        await this.loadLyrics(current, ++this.loadRun);
       }
     } catch (error) {
       this.set({ notice: error instanceof NasError && error.code === 'not-found' ? 'This NAS needs an update to borrow lyrics.' : `Couldn't change the lyrics of ${track.title}.` });

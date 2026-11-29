@@ -205,3 +205,70 @@ test("a song without lyrics can use another song's lyrics, and stop", async ({ p
   await expect(page.getByText('This song has no lyrics yet.')).toBeVisible();
   await expect(lines).toHaveCount(0);
 });
+
+test('borrowed lyrics reach every list holding the song, not just the one it was changed from', async ({ page }) => {
+  await mockCatalog(page);
+  await pair(page, 'Borrow lists test');
+  await listen(page);
+  const panel = page.getByRole('complementary', { name: 'Songs' });
+  const rows = page.locator('.library .songlist .song');
+  const lines = page.locator('.lyrics .line');
+
+  // The folder is the queue: its songs are Track objects of their own, apart from the album page's.
+  await page.goto('/nas/folders/Music/Midori%20Vale/Night%20Market');
+  await expect(panel.locator('.song:not(.folder)')).toHaveCount(3);
+  await panel.locator('.song:not(.folder)').first().click();
+  await expect(lines).toHaveCount(3);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+
+  // The lyrics are changed from the album page.
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Library' }).click();
+  await page.locator('.library .tile .tile-title').filter({ hasText: 'Night Market' }).click();
+  await expect(rows).toHaveCount(3);
+  await page.getByRole('button', { name: 'More for 港の灯' }).click();
+  await page.getByRole('button', { name: 'Use lyrics from…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Use lyrics from another song' });
+  await dialog.getByRole('group', { name: 'In this folder' }).getByRole('button', { name: /Paper Lanterns/ }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // Next, through the queue, comes to the song with the lyrics it borrows.
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Lyrics' }).click();
+  await expect(page.locator('.now-title')).toContainText('港の灯');
+  await expect(lines).toHaveCount(3);
+  await page.getByRole('button', { name: 'Previous', exact: true }).click();
+  await page.getByRole('button', { name: 'Previous', exact: true }).click();
+  await expect(page.locator('.now-title')).toContainText('Paper Lanterns');
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page.locator('.now-title')).toContainText('港の灯');
+  await expect(lines).toHaveCount(3);
+
+  // Stopping, from the album page, reaches the queue's song that is open.
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Library' }).click();
+  await page.getByRole('button', { name: 'More for 港の灯' }).click();
+  await page.getByRole('button', { name: 'Stop using borrowed lyrics' }).click();
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Lyrics' }).click();
+  await expect(page.getByText('This song has no lyrics yet.')).toBeVisible();
+  await expect(lines).toHaveCount(0);
+});
+
+test('borrowing lyrics for a song kept on the device says to keep it again', async ({ page }) => {
+  await mockCatalog(page);
+  await pair(page, 'Borrow kept test');
+  await page.goto('/album/Music/Midori%20Vale/Night%20Market');
+  await expect(page.locator('.library .songlist .song')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Keep on this device' }).click();
+  await expect(page.locator('.toast')).toContainText('Night Market is on this device', { timeout: 30_000 });
+  await page.locator('.toast').getByRole('button', { name: 'Dismiss' }).click();
+
+  await page.getByRole('button', { name: 'More for 港の灯' }).click();
+  await page.getByRole('button', { name: 'Use lyrics from…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Use lyrics from another song' });
+  await dialog.getByRole('group', { name: 'In this folder' }).getByRole('button', { name: /Paper Lanterns/ }).click();
+  await expect(page.getByRole('status')).toContainText('Keep the album again to take these lyrics offline.');
+
+  await page.getByRole('button', { name: 'More for 港の灯' }).click();
+  await page.getByRole('button', { name: 'Stop using borrowed lyrics' }).click();
+  await page.getByRole('button', { name: 'Remove from this device' }).click();
+  await expect(page.getByRole('button', { name: 'Keep on this device' })).toBeVisible();
+});
