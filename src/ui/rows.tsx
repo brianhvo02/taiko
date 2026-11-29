@@ -96,6 +96,18 @@ export function AddToPlaylist({ snap, tracks, close }: { snap: Snapshot; tracks:
             <span className="menu-pick-name">{loved ? 'Remove from favourites' : 'Add to favourites'}</span>
           </button>
         )}
+        {one && (
+          <button type="button" className="menu-item menu-pick" onClick={() => { store.chooseLyricsFrom(one); close(); }}>
+            <span className="menu-pick-lead">{NOTE}</span>
+            <span className="menu-pick-name">Use lyrics from…</span>
+          </button>
+        )}
+        {one?.nas?.lyricsFrom && (
+          <button type="button" className="menu-item menu-pick" onClick={() => { void store.setLyricsFrom(one, null); close(); }}>
+            <span className="menu-pick-lead">{NOTE}</span>
+            <span className="menu-pick-name">Stop using borrowed lyrics</span>
+          </button>
+        )}
       </div>
       {onNas && <PlaylistPicks snap={snap} tracks={tracks} close={close} />}
     </>

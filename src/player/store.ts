@@ -131,6 +131,8 @@ export interface Snapshot {
   searchTracks: Track[];
   /** Whether the Songs panel is open. */
   songsOpen: boolean;
+  /** The song whose lyrics are being chosen from another song, while that dialog is open. */
+  lyricsFromFor: Track | null;
   /** Which of the panel's lists is showing. */
   songsTab: SongsTab;
   /** Where the queue came from: this device's songs, a NAS folder, or a playlist. */
@@ -225,7 +227,7 @@ class PlayerStore {
     tracks: [], queue: [], currentId: null, currentTrack: null, song: null, lyricsLoading: false, lyricsNames: [], songInfo: null, usInfo: null,
     playing: false, duration: 0, offset: 0, ...loadSettings(), notice: '',
     view: 'library', page: { kind: 'home' }, library: { state: 'idle', albums: [], scanning: false }, album: null, libraryQuery: '', searchTracks: [],
-    pairing: START_PAIRING, nasState: 'idle', nasFolder: null, songsOpen: false, songsTab: START_PAIRING ? 'folders' : 'device', source: { kind: 'device' },
+    pairing: START_PAIRING, nasState: 'idle', nasFolder: null, songsOpen: false, lyricsFromFor: null, songsTab: START_PAIRING ? 'folders' : 'device', source: { kind: 'device' },
     playlists: START_PAIRING ? loadPlaylists(START_PAIRING.base) : [], openPlaylist: null, playlistsShared: false, user: START_PAIRING?.user ?? null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, offline: { sets: [], ids: [], busy: null, use: null }, devices: [], live: false, rooms: [], sharing: false, listeners: 0, joined: null, volume: loadVolume(), muted: false, canSetVolume: volumeCanBeSet(), mixing: false, canMix: mixerPossible(), canGapless: enginePossible(), canCast: castPossible(), casting: '', canAirplay: false, pendingPair: null, pairError: '',
   };
   private listeners = new Set<() => void>();
@@ -1039,6 +1041,11 @@ class PlayerStore {
         // Offline, or Apple is unreachable: the track's own tags name it.
       }
     }
+  }
+
+  /** Opens (or, with null, closes) the dialog for choosing the song `track` takes its lyrics from. */
+  chooseLyricsFrom(track: Track | null): void {
+    this.set({ lyricsFromFor: track });
   }
 
   /** Makes `track` use `from`'s lyrics, or its own again when `from` is null. */

@@ -712,3 +712,10 @@ body.floating .part-name { padding-top: 0; }
 @media (prefers-reduced-motion: reduce) {
   .line, .translation, .transport .play, .tile .cover { transition: none; }
 }
+
+/* Choosing the song whose lyrics another song takes. */
+.dialog.lyrics-from { width: min(32rem, 100%); max-height: calc(100dvh - 2rem); overflow: auto; }
+.dialog.lyrics-from h2 { overflow-wrap: anywhere; }
+.lyrics-from-pick { display: grid; gap: .1rem; width: 100%; text-align: left; }
+.lyrics-from-pick .name { color: var(--hide); overflow-wrap: anywhere; }
+.lyrics-from-pick .detail { color: var(--quiet); font-size: var(--small); overflow-wrap: anywhere; }

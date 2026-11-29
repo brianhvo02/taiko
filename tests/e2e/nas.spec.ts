@@ -174,3 +174,34 @@ test('tells an unpaired device to ask for an invite when it opens a NAS link', a
   await expect(page).toHaveURL('/');
   await expect(page.getByLabel('NAS address')).toBeVisible();
 });
+
+test("a song without lyrics can use another song's lyrics, and stop", async ({ page }) => {
+  await mockCatalog(page);
+  await pair(page, 'Borrow test');
+  await listen(page);
+  const folder = '/nas/folders/Music/Midori%20Vale/Night%20Market';
+  const panel = page.getByRole('complementary', { name: 'Songs' });
+  const lines = page.locator('.lyrics .line');
+  const songs = panel.locator('.song:not(.folder)');
+
+  await page.goto(folder);
+  await expect(songs).toHaveCount(3);
+  await panel.getByRole('button', { name: 'More for 港の灯' }).click();
+  await page.getByRole('button', { name: 'Use lyrics from…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Use lyrics from another song' });
+  await expect(dialog).toContainText('港の灯');
+  await dialog.getByRole('group', { name: 'In this folder' }).getByRole('button', { name: /Paper Lanterns/ }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await songs.nth(1).click();
+  await expect(lines).toHaveCount(3);
+
+  // The link is kept on the NAS: after a reload the menu offers to undo it.
+  await page.goto(folder);
+  await expect(songs).toHaveCount(3);
+  await panel.getByRole('button', { name: 'More for 港の灯' }).click();
+  await page.getByRole('button', { name: 'Stop using borrowed lyrics' }).click();
+  await songs.nth(1).click();
+  await expect(page.getByText('This song has no lyrics yet.')).toBeVisible();
+  await expect(lines).toHaveCount(0);
+});

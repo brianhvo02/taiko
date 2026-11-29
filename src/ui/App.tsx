@@ -4,6 +4,7 @@ import { store } from '../player/store';
 import { FloatingLyrics, openFloatingWindow } from './FloatingLyrics';
 import { LyricsView } from './LyricsView';
 import { coverTint } from './tint';
+import { LyricsFromDialog } from './LyricsFromDialog';
 import { CatalogDialog } from './SearchBar';
 import { SongsPanel } from './SongsPanel';
 import { PairDialog, StartScreen } from './StartScreen';
@@ -203,6 +204,7 @@ export function App() {
       )}
       {track && <TransportBar snap={snap} onFindSong={() => setCatalogOpen(true)} lyricsShown={lyricsShown && snap.song !== null} onFocus={() => setWantFocus(true)} floating={floating !== null} onFloat={() => void float()} />}
       {floating && <FloatingLyrics snap={snap} win={floating} onClosed={closeFloating} />}
+      {snap.lyricsFromFor && <LyricsFromDialog snap={snap} />}
       {catalogOpen && <CatalogDialog snap={snap} onClose={() => setCatalogOpen(false)} />}
 
       {songsOpen && <SongsPanel snap={snap} onClose={() => store.closeSongs()} />}
