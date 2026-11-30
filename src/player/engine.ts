@@ -59,13 +59,18 @@ export function rampAlong(param: AudioParam, curve: Float32Array, from: number, 
 }
 
 /**
- * Whether the sound can go straight to the output: everywhere but an iPhone, which stops Web Audio when it is locked
- * unless the sound leaves through a media element. An iPhone is told by its ignoring a page's volume setting.
+ * Whether this is an iPhone or iPad, where Safari stops Web Audio as soon as the page is out of sight (locked, or
+ * another app opened) unless the sound leaves through a media element. An iPad says it is a Mac, but has a touch
+ * screen. (It used to be told by its ignoring a page's volume setting, but a later iOS lets the setting stick, and
+ * the engine then went straight out and stopped when the phone locked: measured with ?audiodebug.)
  */
+export function stopsHiddenAudio(userAgent: string, touchPoints: number): boolean {
+  return /iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && touchPoints > 1);
+}
+
+/** Whether the sound can go straight to the output: everywhere but an iPhone or iPad. */
 function straightOut(): boolean {
-  const probe = new Audio();
-  probe.volume = 0.5;
-  return probe.volume === 0.5;
+  return !stopsHiddenAudio(navigator.userAgent, navigator.maxTouchPoints ?? 0);
 }
 
 /**
