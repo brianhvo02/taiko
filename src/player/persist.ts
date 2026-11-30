@@ -21,6 +21,8 @@ export interface Settings {
   showRoman: boolean;
   /** Readings over the kanji, worked out from the romanization. Off unless the listener asks. */
   showFurigana: boolean;
+  /** How large the lyrics are, as a factor of their usual size: 0.7 to 2, in steps of 0.1. */
+  lyricScale: number;
   showTranslation: boolean;
   repeat: Repeat;
   shuffle: boolean;
@@ -63,7 +65,7 @@ export const KEYS = {
   session: 'taiko:session',
 } as const;
 
-export const DEFAULT_SETTINGS: Settings = { showRoman: true, showFurigana: false, showTranslation: true, repeat: 'off', shuffle: false, sweepLines: false, seekOnLine: true, levelVolume: true, crossfade: 0, gapless: false };
+export const DEFAULT_SETTINGS: Settings = { showRoman: true, showFurigana: false, lyricScale: 1, showTranslation: true, repeat: 'off', shuffle: false, sweepLines: false, seekOnLine: true, levelVolume: true, crossfade: 0, gapless: false };
 
 /** The most songs' timings kept; the oldest go first. */
 const MAX_OFFSETS = 2000;
@@ -107,12 +109,20 @@ function toSource(value: unknown): QueueSource | null {
 
 /* ---------- Settings ---------- */
 
+/** A lyrics size as kept: a number from 0.7 to 2 rounded to a tenth (so steps never drift), or 1 for anything else. */
+export function cleanLyricScale(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 1;
+  const rounded = Math.round(value * 10) / 10;
+  return rounded >= 0.7 && rounded <= 2 ? rounded : 1;
+}
+
 export function loadSettings(store: Store | null = browserStore()): Settings {
   const saved = read(KEYS.settings, store);
   if (!isObject(saved)) return { ...DEFAULT_SETTINGS };
   return {
     showRoman: typeof saved.showRoman === 'boolean' ? saved.showRoman : DEFAULT_SETTINGS.showRoman,
     showFurigana: saved.showFurigana === true,
+    lyricScale: cleanLyricScale(saved.lyricScale),
     showTranslation: typeof saved.showTranslation === 'boolean' ? saved.showTranslation : DEFAULT_SETTINGS.showTranslation,
     repeat: saved.repeat === 'all' || saved.repeat === 'one' ? saved.repeat : 'off',
     shuffle: saved.shuffle === true,

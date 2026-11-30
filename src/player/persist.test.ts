@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_SETTINGS, KEYS, cleanName, loadOffsets, loadPlaylists, loadSession, loadSettings, saveOffset, savePlaylists, saveSession, saveSettings,
+  DEFAULT_SETTINGS, KEYS, cleanLyricScale, cleanName, loadOffsets, loadPlaylists, loadSession, loadSettings, saveOffset, savePlaylists, saveSession, saveSettings,
   toSavedTrack, withMoved, withTracks, withoutTrack,
 } from './persist';
 import type { Playlist, SavedTrack, Store } from './persist';
@@ -77,13 +77,28 @@ describe('settings', () => {
     expect(loadSettings(memory({ [KEYS.settings]: JSON.stringify({ showFurigana: 'yes' }) })).showFurigana).toBe(false);
   });
 
+  it('keeps the lyrics size, 1 by default, a tenth at a time', () => {
+    const saved = (lyricScale: unknown) => loadSettings(memory({ [KEYS.settings]: JSON.stringify({ lyricScale }) })).lyricScale;
+    expect(DEFAULT_SETTINGS.lyricScale).toBe(1);
+    expect(saved(1.3)).toBe(1.3);
+    expect([saved(5), saved('big'), saved(null), saved(0.5)]).toEqual([1, 1, 1, 1]);
+    expect(cleanLyricScale(NaN)).toBe(1);
+  });
+
+  it('adds steps of a tenth without drift', () => {
+    let scale = 1;
+    for (let step = 0; step < 7; step++) scale = cleanLyricScale(scale + 0.1);
+    expect(scale).toBe(1.7);
+    expect(cleanLyricScale(1 + 0.1 * 7)).toBe(1.7);
+  });
+
   it('come back as they were saved', () => {
     const store = memory();
-    saveSettings({ showRoman: false, showFurigana: true, showTranslation: true, repeat: 'one', shuffle: true, sweepLines: true, seekOnLine: false, levelVolume: false, crossfade: 6, gapless: true }, store);
-    expect(loadSettings(store)).toEqual({ showRoman: false, showFurigana: true, showTranslation: true, repeat: 'one', shuffle: true, sweepLines: true, seekOnLine: false, levelVolume: false, crossfade: 6, gapless: true });
+    saveSettings({ showRoman: false, showFurigana: true, lyricScale: 1.4, showTranslation: true, repeat: 'one', shuffle: true, sweepLines: true, seekOnLine: false, levelVolume: false, crossfade: 6, gapless: true }, store);
+    expect(loadSettings(store)).toEqual({ showRoman: false, showFurigana: true, lyricScale: 1.4, showTranslation: true, repeat: 'one', shuffle: true, sweepLines: true, seekOnLine: false, levelVolume: false, crossfade: 6, gapless: true });
     // A setting added later is at its default in what an older visit stored.
     store.setItem(KEYS.settings, JSON.stringify({ showRoman: false, repeat: 'all' }));
-    expect(loadSettings(store)).toEqual({ showRoman: false, showFurigana: false, showTranslation: true, repeat: 'all', shuffle: false, sweepLines: false, seekOnLine: true, levelVolume: true, crossfade: 0, gapless: false });
+    expect(loadSettings(store)).toEqual({ showRoman: false, showFurigana: false, lyricScale: 1, showTranslation: true, repeat: 'all', shuffle: false, sweepLines: false, seekOnLine: true, levelVolume: true, crossfade: 0, gapless: false });
   });
 
   it('survive a storage that refuses to write', () => {

@@ -24,7 +24,7 @@ import type { PlaylistAccess, SharedPlaylist, Transition } from '../shared/playl
 import { MAX_SHARED_QUEUE } from '../shared/api';
 import type { FavouritesResponse, HistoryResponse, InviteResponse, LiveDevice, NasUser, PlaybackState, RemoteCommand, Room, RoomState } from '../shared/api';
 import {
-  cleanName, loadOffsets, loadPendingPlays, loadPlaylistSync, loadPlaylists, loadSession, loadSettings, saveOffset, savePendingPlays, savePlaylistSync, savePlaylists, saveSession, saveSettings, withMoved, withTracks, withoutTrack,
+  cleanLyricScale, cleanName, loadOffsets, loadPendingPlays, loadPlaylistSync, loadPlaylists, loadSession, loadSettings, saveOffset, savePendingPlays, savePlaylistSync, savePlaylists, saveSession, saveSettings, withMoved, withTracks, withoutTrack,
 } from './persist';
 import type { Playlist, QueueSource, SavedTrack, Session } from './persist';
 import { levelFactor } from './level';
@@ -116,6 +116,7 @@ export interface Snapshot {
   offset: number;
   showRoman: boolean;
   showFurigana: boolean;
+  lyricScale: number;
   showTranslation: boolean;
   notice: string;
   pairing: Pairing | null;
@@ -1212,8 +1213,8 @@ class PlayerStore {
   }
 
   private keepSettings(): void {
-    const { showRoman, showFurigana, showTranslation, repeat, shuffle, sweepLines, seekOnLine, levelVolume, crossfade, gapless } = this.snapshot;
-    saveSettings({ showRoman, showFurigana, showTranslation, repeat, shuffle, sweepLines, seekOnLine, levelVolume, crossfade, gapless });
+    const { showRoman, showFurigana, lyricScale, showTranslation, repeat, shuffle, sweepLines, seekOnLine, levelVolume, crossfade, gapless } = this.snapshot;
+    saveSettings({ showRoman, showFurigana, lyricScale, showTranslation, repeat, shuffle, sweepLines, seekOnLine, levelVolume, crossfade, gapless });
   }
 
   /** Opens Safari's list of AirPlay speakers and screens. */
@@ -2131,6 +2132,11 @@ class PlayerStore {
 
   setShowRoman(showRoman: boolean): void { this.set({ showRoman }); this.keepSettings(); }
   setShowFurigana(showFurigana: boolean): void { this.set({ showFurigana }); this.keepSettings(); }
+  /** Sets how large the lyrics are; out of range is held at 0.7 or 2. */
+  setLyricScale(scale: number): void {
+    this.set({ lyricScale: cleanLyricScale(Math.min(2, Math.max(0.7, scale))) });
+    this.keepSettings();
+  }
   setShowTranslation(showTranslation: boolean): void { this.set({ showTranslation }); this.keepSettings(); }
   setSweepLines(sweepLines: boolean): void { this.set({ sweepLines }); this.keepSettings(); }
   setSeekOnLine(seekOnLine: boolean): void { this.set({ seekOnLine }); this.keepSettings(); }
