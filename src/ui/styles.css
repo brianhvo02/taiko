@@ -284,6 +284,8 @@ ruby { ruby-position: over; }
   padding: 38vh var(--gutter) calc(45vh + var(--bar-height));
   max-width: 68rem;
   /* --lyric-scale is the listener's Lyrics size (Options), set on .app and on the floating window's body. */
+  /* At a large size a long word would be wider than a phone: it breaks rather than widening the page. */
+  overflow-wrap: anywhere;
   font-size: calc(clamp(1.75rem, 1rem + 2.5vw, 2.75rem) * var(--lyric-scale, 1));
 }
 .lyrics::before, .lyrics::after {
@@ -525,8 +527,10 @@ body.floating .part-name { padding-top: 0; }
 .timing { display: flex; align-items: center; gap: .45rem; }
 .timing output { font-variant-numeric: tabular-nums; min-width: 6.5rem; text-align: center; color: var(--quiet); }
 .toggle { display: flex; align-items: center; gap: .5rem; cursor: pointer; }
-.lyric-size { display: flex; align-items: center; gap: .5rem; }
-.lyric-size-name { margin-right: auto; }
+.lyric-size { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.lyric-size-name { margin-right: auto; white-space: nowrap; }
+/* Narrower than other buttons, so the row fits a phone even with a touchscreen's larger buttons. */
+.lyric-size .plain-button { padding-inline: .7rem; }
 .lyric-size-now { min-width: 3.5em; text-align: center; font-variant-numeric: tabular-nums; }
 .toggle input { accent-color: var(--brass); }
 

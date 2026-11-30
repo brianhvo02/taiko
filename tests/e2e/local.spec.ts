@@ -207,6 +207,33 @@ test.describe('on a short phone', () => {
   });
 });
 
+test.describe('on a phone, with the lyrics at their largest', () => {
+  test.use({ viewport: { width: 375, height: 667 } });
+
+  test('a long word wraps instead of widening the page', async ({ page }) => {
+    await pick(page, 'Choose files', [lanterns(), { name: 'Lanterns.lrc', content: '[00:01.00]Understandably unforgettable\n[00:05.00]Lanterns\n' }]);
+    await expect(page.locator('.lyrics .line')).toHaveCount(2);
+    await page.evaluate(() => (window as unknown as { taikoStore: { setLyricScale(n: number): void } }).taikoStore.setLyricScale(2));
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  });
+});
+
+test.describe('on a touch phone', () => {
+  test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
+
+  test('Options fit across the screen, the lyrics size row included', async ({ page }) => {
+    test.skip(test.info().project.name !== 'chromium', 'only Chromium reports a coarse pointer for touch');
+    expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
+    await pick(page, 'Choose files', [lanterns(), ...versions]);
+    await expect(page.locator('.lyrics .line')).toHaveCount(3);
+    await page.getByRole('button', { name: 'Options' }).click();
+    const extras = page.locator('.extras');
+    expect(await extras.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    // The label stays on one line.
+    expect(await page.locator('.lyric-size-name').evaluate((el) => el.getClientRects().length === 1 && el.getBoundingClientRect().height < 30)).toBe(true);
+  });
+});
+
 test('keeps the line being sung at the top on a phone and in the middle on a wide screen', async ({ page }) => {
   await pick(page, 'Choose files', [lanterns(), ...versions]);
   const lines = page.locator('.lyrics .line');
