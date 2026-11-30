@@ -273,7 +273,16 @@ export class EnginePlayer {
     this.paused = true;
     clearInterval(this.ticker);
     // The context stops, and everything scheduled on it with it: this song, and one waiting to follow it.
-    if (this.bus && ![...this.bus.players].some((player) => player !== this && !player.paused && player.after !== this)) void this.bus.context.suspend().catch(() => {});
+    const bus = this.bus;
+    if (bus && ![...bus.players].some((player) => player !== this && !player.paused && player.after !== this)) {
+      // Through a speaker, the speaker stops first: one left playing a stream whose context has stopped starves,
+      // and an iPhone fills the gap with a buzzing stutter of what it last had.
+      if (!bus.direct) {
+        bus.resting = true;
+        bus.speaker.pause();
+      }
+      void bus.context.suspend().catch(() => {});
+    }
     this.emit('pause');
   }
 
