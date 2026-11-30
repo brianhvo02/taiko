@@ -37,6 +37,8 @@ export interface Bus {
   /** True when the sound goes straight to the context's output, and the speaker plays a silent stream. */
   direct: boolean;
   speaker: HTMLAudioElement;
+  /** The diagnostic's silent file beside a stream speaker (NOW_PLAYING_FILE), else null. */
+  anchor: HTMLAudioElement | null;
   players: Set<EnginePlayer>;
 }
 
@@ -91,6 +93,16 @@ export function silentWav(seconds = 10, rate = 8000): Blob {
   return new Blob([bytes], { type: 'audio/wav' });
 }
 
+/**
+ * A diagnostic (?audiodebug&nowplaying): where the sound leaves through a speaker playing a MediaStream (an iPhone),
+ * a second element loops the silent file beside it, to tell whether the lock screen then lets its bar be dragged.
+ * iOS takes a MediaStream for a live broadcast, which can't be sought. Read once as the page opens.
+ */
+export const NOW_PLAYING_FILE = typeof location !== 'undefined' && (() => {
+  const query = new URLSearchParams(location.search);
+  return query.has('audiodebug') && query.has('nowplaying');
+})();
+
 /** The buses, one per sample rate, shared by the engine's players. */
 export class Engine {
   private readonly buses = new Map<number, Bus>();
@@ -124,7 +136,13 @@ export class Engine {
       speaker.srcObject = stream.stream;
       out = stream;
     }
-    bus = { rate, context, out, direct: this.direct, speaker, players: new Set() };
+    let anchor: HTMLAudioElement | null = null;
+    if (!this.direct && NOW_PLAYING_FILE) {
+      this.silence ??= URL.createObjectURL(silentWav());
+      anchor = new Audio(this.silence);
+      anchor.loop = true;
+    }
+    bus = { rate, context, out, direct: this.direct, speaker, anchor, players: new Set() };
     const made = bus;
     // The phone pausing the speaker (a call, another app's sound) pauses the songs on it.
     speaker.addEventListener('pause', () => { for (const player of made.players) if (!player.paused && !made.resting) player.pause(); });
@@ -151,6 +169,8 @@ export class Engine {
       if (![...bus.players].some((player) => !player.paused)) continue;
       (bus as Bus & { resting?: boolean }).resting = false;
       if (bus.speaker.paused) void bus.speaker.play().catch(() => {});
+      // Started after the speaker, so that it is the most recent sound and the lock screen takes it.
+      if (bus.anchor?.paused) void bus.anchor.play().catch(() => {});
     }
   }
 
@@ -160,6 +180,7 @@ export class Engine {
       if ([...bus.players].some((player) => !player.paused)) continue;
       (bus as Bus & { resting?: boolean }).resting = true;
       bus.speaker.pause();
+      bus.anchor?.pause();
     }
   }
 }
@@ -280,6 +301,7 @@ export class EnginePlayer {
       if (!bus.direct) {
         bus.resting = true;
         bus.speaker.pause();
+        bus.anchor?.pause();
       }
       void bus.context.suspend().catch(() => {});
     }

@@ -22,6 +22,7 @@ interface Clock {
   label: string;
   context: AudioContext;
   speaker: HTMLAudioElement | null;
+  anchor?: HTMLAudioElement | null;
 }
 
 interface Last {
@@ -39,7 +40,7 @@ const stamp = (): string => new Date().toISOString().slice(11, 23);
 
 function clocks(): Clock[] {
   const { decks } = store.audioParts;
-  const list: Clock[] = decks.engine.allBuses.map((bus) => ({ label: `bus ${bus.rate}${bus.direct ? ' direct' : ' stream'}`, context: bus.context, speaker: bus.speaker }));
+  const list: Clock[] = decks.engine.allBuses.map((bus) => ({ label: `bus ${bus.rate}${bus.direct ? ' direct' : ' stream'}${bus.anchor ? ' + file' : ''}`, context: bus.context, speaker: bus.speaker, anchor: bus.anchor }));
   if (decks.mixer) list.push({ label: `mixer ${decks.mixer.context.sampleRate}`, context: decks.mixer.context, speaker: decks.mixer.speaker });
   return list;
 }
@@ -62,6 +63,11 @@ export function AudioDebug() {
         watched.add(clock.context);
         note(`${clock.label}: made, state ${clock.context.state}, base latency ${fixed(clock.context.baseLatency ?? NaN)}`);
         clock.context.addEventListener('statechange', () => note(`${clock.label}: context ${clock.context.state}`));
+      }
+      const anchor = clock.anchor;
+      if (anchor && !watched.has(anchor)) {
+        watched.add(anchor);
+        for (const type of ['play', 'pause', 'stalled', 'error']) anchor.addEventListener(type, () => note(`${clock.label}: silent file ${type}`));
       }
       const speaker = clock.speaker;
       if (speaker && !watched.has(speaker)) {
