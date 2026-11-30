@@ -71,6 +71,21 @@ export function AudioDebug() {
         }
       }
     };
+    // The page going out of sight (the phone locked, another app opened), and what the engine's players did then.
+    const onVisibility = () => note(`page ${document.visibilityState}`);
+    const onPageHide = () => note('page hide');
+    const onPageShow = () => note('page show');
+    document.addEventListener('visibilitychange', onVisibility);
+    addEventListener('pagehide', onPageHide);
+    addEventListener('pageshow', onPageShow);
+    const engineHandlers: (() => void)[] = [];
+    store.audioParts.decks.engines.forEach((player, index) => {
+      for (const type of ['play', 'playing', 'pause', 'ended', 'error']) {
+        const handler = () => note(`engine deck ${index + 2}: ${type}${type === 'error' ? ` (${player.failure})` : ''}`);
+        player.addEventListener(type, handler);
+        engineHandlers.push(() => player.removeEventListener(type, handler));
+      }
+    });
     let lastDeck = -1;
     let lastElement: { wall: number; time: number } | null = null;
 
@@ -119,7 +134,13 @@ export function AudioDebug() {
     };
     tick();
     const timer = window.setInterval(tick, 1000);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      removeEventListener('pagehide', onPageHide);
+      removeEventListener('pageshow', onPageShow);
+      for (const remove of engineHandlers) remove();
+    };
   }, []);
 
   const copy = async () => {
