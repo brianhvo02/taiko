@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Snapshot } from '../player/store';
 import { store } from '../player/store';
 import { canFloat } from './FloatingLyrics';
@@ -37,6 +37,23 @@ export function TransportBar({ snap, onFindSong, lyricsShown, onFocus, floating,
       removeEventListener('click', close);
       removeEventListener('keydown', close);
     };
+  }, [optionsOpen]);
+
+  // The options open upward from the bar. On a short screen they would run past the top, so they get the room
+  // between the bar and the top bar, and scroll inside it.
+  const extrasRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!optionsOpen) return;
+    const fit = () => {
+      const panel = extrasRef.current;
+      if (!panel) return;
+      panel.style.maxHeight = '';
+      const top = document.querySelector('.top')?.getBoundingClientRect().bottom ?? 0;
+      panel.style.maxHeight = `${Math.max(120, panel.getBoundingClientRect().bottom - top - 8)}px`;
+    };
+    fit();
+    addEventListener('resize', fit);
+    return () => removeEventListener('resize', fit);
   }, [optionsOpen]);
 
   const writers = snap.song?.writers ?? [];
@@ -90,7 +107,7 @@ export function TransportBar({ snap, onFindSong, lyricsShown, onFocus, floating,
         <div className="options" ref={optionsRef}>
           <IconButton icon="options" label="Options" expanded={optionsOpen} controls="extras" onClick={() => setOptionsOpen(!optionsOpen)} />
           {optionsOpen && (
-            <div className="extras" id="extras" role="group" aria-label="Options">
+            <div className="extras" id="extras" role="group" aria-label="Options" ref={extrasRef}>
               {snap.song?.hasRoman && (
                 <label className="toggle"><input type="checkbox" checked={snap.showRoman} onChange={(e) => store.setShowRoman(e.currentTarget.checked)} /> Romanization</label>
               )}
@@ -100,6 +117,12 @@ export function TransportBar({ snap, onFindSong, lyricsShown, onFocus, floating,
               {snap.song?.hasTranslation && (
                 <label className="toggle"><input type="checkbox" checked={snap.showTranslation} onChange={(e) => store.setShowTranslation(e.currentTarget.checked)} /> Translation</label>
               )}
+              <div className="lyric-size" role="group" aria-label="Lyrics size">
+                <span className="lyric-size-name">Lyrics size</span>
+                <button type="button" className="plain-button" disabled={snap.lyricScale <= 0.7} onClick={() => store.setLyricScale(snap.lyricScale - 0.1)}>Smaller</button>
+                <button type="button" className="plain-button lyric-size-now" aria-label="Reset lyrics size" title="Back to 100%" onClick={() => store.setLyricScale(1)}>{Math.round(snap.lyricScale * 100)}%</button>
+                <button type="button" className="plain-button" disabled={snap.lyricScale >= 2} onClick={() => store.setLyricScale(snap.lyricScale + 0.1)}>Larger</button>
+              </div>
               {snap.song && snap.song.timed && !snap.song.wordTimed && (
                 <label className="toggle" title="These lyrics only say when each line is sung. Sweeping fills a line evenly over its length.">
                   <input type="checkbox" checked={snap.sweepLines} onChange={(e) => store.setSweepLines(e.currentTarget.checked)} /> Sweep across each line

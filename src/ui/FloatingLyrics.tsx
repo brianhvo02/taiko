@@ -50,6 +50,10 @@ export function FloatingLyrics({ snap, win, onClosed }: { snap: Snapshot; win: W
   useEffect(() => {
     win.document.body.className = ['floating', !snap.showRoman && 'no-roman', !snap.showFurigana && 'no-furigana', !snap.showTranslation && 'no-translation'].filter(Boolean).join(' ');
   }, [win, snap.showRoman, snap.showFurigana, snap.showTranslation]);
+  // And the listener's Lyrics size.
+  useEffect(() => {
+    win.document.body.style.setProperty('--lyric-scale', String(snap.lyricScale));
+  }, [win, snap.lyricScale]);
 
   // Space plays and pauses here too, unless the listener is on a slider or another control that takes it.
   useEffect(() => {

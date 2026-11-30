@@ -176,7 +176,11 @@ test.describe('on a phone', () => {
     // On a phone the volume slider sits with the options, not on the bar.
     await expect(page.getByLabel('Volume', { exact: true })).toHaveCount(2);
     await expect(page.getByLabel('Volume', { exact: true }).first()).toBeVisible();
-    await page.mouse.click(195, 80);
+    // A tap in the gap between the top bar and Options closes them.
+    const top = (await page.locator('.top').boundingBox())!;
+    const extras = (await page.locator('.extras').boundingBox())!;
+    expect(extras.y).toBeGreaterThan(top.y + top.height);
+    await page.mouse.click(195, (top.y + top.height + extras.y) / 2);
     await expect(page.getByLabel('Romanization')).toBeHidden();
 
     // The Songs panel covers the screen, and choosing a song closes it.
@@ -184,6 +188,22 @@ test.describe('on a phone', () => {
     await expect(page.getByRole('complementary', { name: 'Songs' })).toBeVisible();
     await page.locator('.songs .song').first().click();
     await expect(page.getByRole('complementary', { name: 'Songs' })).toBeHidden();
+  });
+});
+
+test.describe('on a short phone', () => {
+  test.use({ viewport: { width: 375, height: 667 } });
+
+  test('Options fit below the top bar, however many there are', async ({ page }) => {
+    await pick(page, 'Choose files', [lanterns(), ...versions]);
+    await expect(page.locator('.lyrics .line')).toHaveCount(3);
+    await page.getByRole('button', { name: 'Options' }).click();
+    const top = (await page.locator('.top').boundingBox())!;
+    const extras = (await page.locator('.extras').boundingBox())!;
+    expect(extras.y).toBeGreaterThanOrEqual(top.y + top.height);
+    // The first and the last of them can be reached.
+    await page.getByLabel('Romanization').scrollIntoViewIfNeeded();
+    await expect(page.getByLabel('Romanization')).toBeInViewport();
   });
 });
 
@@ -360,4 +380,35 @@ test('the lyrics float in a window of their own, where the browser has one', asy
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Close the floating lyrics' }).click();
   await expect.poll(() => floating.isClosed()).toBe(true);
+});
+
+test('the lyrics can be made larger and smaller, and the size is kept', async ({ page }) => {
+  const size = () => page.locator('.lyrics .line .original').first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  const percent = page.getByRole('button', { name: 'Reset lyrics size' });
+  await pick(page, 'Choose files', [lanterns(), ...versions]);
+  await expect(page.locator('.lyrics .line')).toHaveCount(3);
+  const usual = await size();
+
+  await page.getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('button', { name: 'Larger' }).click();
+  await page.getByRole('button', { name: 'Larger' }).click();
+  await expect(percent).toHaveText('120%');
+  expect(await size()).toBeCloseTo(usual * 1.2, 0);
+
+  // The size is kept for the next visit.
+  await page.reload();
+  await pick(page, 'Choose files', [lanterns(), ...versions]);
+  await expect(page.locator('.lyrics .line')).toHaveCount(3);
+  expect(await size()).toBeCloseTo(usual * 1.2, 0);
+
+  await page.getByRole('button', { name: 'Options' }).click();
+  await percent.click();
+  await expect(percent).toHaveText('100%');
+  expect(await size()).toBeCloseTo(usual, 0);
+
+  // It stops at 70%.
+  const smaller = page.getByRole('button', { name: 'Smaller' });
+  while (await smaller.isEnabled()) await smaller.click();
+  await expect(percent).toHaveText('70%');
+  expect(await size()).toBeCloseTo(usual * 0.7, 0);
 });

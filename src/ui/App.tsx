@@ -143,7 +143,7 @@ export function App() {
     .filter(Boolean).join(' ');
 
   return (
-    <div className={classes} style={tint ? { '--tint': tint } as CSSProperties : undefined}>
+    <div className={classes} style={{ '--lyric-scale': snap.lyricScale, ...(tint ? { '--tint': tint } : {}) } as CSSProperties}>
       {focus && (
         <>
           <div className="focus-ground" aria-hidden="true" />
