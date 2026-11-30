@@ -119,8 +119,8 @@ test('lists the songs, walks them, and pairs lyrics with songs by name', async (
   await expect(page.getByLabel('Sweep across each line')).not.toBeChecked();
   await page.getByLabel('Sweep across each line').check();
   await seekTo(page, 3.5);
-  await expect.poll(fill).toBeGreaterThan(0.2);
-  expect(await fill()).toBeLessThan(0.9);
+  // Wait for a fill partway across: until a frame is drawn, the line still holds its whole fill from before.
+  await expect.poll(async () => { const p = await fill(); return p > 0.2 && p < 0.9 ? 'swept' : p; }).toBe('swept');
   await page.keyboard.press('Escape');
 
   // Lyrics with other words are not mixed into a song's lyrics.
