@@ -78,6 +78,15 @@ export function AudioDebug() {
     document.addEventListener('visibilitychange', onVisibility);
     addEventListener('pagehide', onPageHide);
     addEventListener('pageshow', onPageShow);
+    // Every lock screen and Control Center button the phone passes on (the player claims them again on each play).
+    const session = 'mediaSession' in navigator ? navigator.mediaSession : null;
+    const claim = session?.setActionHandler.bind(session);
+    if (session && claim) {
+      session.setActionHandler = (action, handler) => claim(action, handler && ((details) => {
+        note(`lock screen: ${action}${details.seekTime !== undefined ? ` to ${fixed(details.seekTime, 2)}` : ''}`);
+        handler(details);
+      }));
+    }
     const engineHandlers: (() => void)[] = [];
     store.audioParts.decks.engines.forEach((player, index) => {
       for (const type of ['play', 'playing', 'pause', 'ended', 'error']) {
@@ -140,6 +149,7 @@ export function AudioDebug() {
       removeEventListener('pagehide', onPageHide);
       removeEventListener('pageshow', onPageShow);
       for (const remove of engineHandlers) remove();
+      if (session && claim) session.setActionHandler = claim;
     };
   }, []);
 
