@@ -96,6 +96,19 @@
     <div class="row"><button class="go" data-test="9">Play test 9</button></div>
   </section>
 
+  <p><strong style="color: var(--hide)">Round 4.</strong> Tests 10 and 11 join the two songs into one file, played by an ordinary player: the last 30 seconds of the first song and about the first minute of the next. Please run each with the screen on, and listen at the join (about 30 seconds in). Then run each again and lock the phone: does it keep going? And on the lock screen or in Control Center, can the bar be dragged, and does the music move there?</p>
+
+  <section class="test" id="t10">
+    <h2>10. Both songs in one file, as they are</h2>
+    <p>The frames of the two songs one after the other. The second song's frames still count from its own start.</p>
+    <div class="row"><button class="go" data-test="10">Play test 10</button></div>
+  </section>
+  <section class="test" id="t11">
+    <h2>11. Both songs in one file, renumbered</h2>
+    <p>Test 10 again, with every frame numbered by the sample it begins on, counted from the start of the file, as one song would be.</p>
+    <div class="row"><button class="go" data-test="11">Play test 11</button></div>
+  </section>
+
   <div class="row"><button id="stop">Stop</button></div>
   <div id="log" aria-live="polite"></div>
   <p>When you're done, tell Claude what the lock screen showed and did in test 9. A screenshot of the grey box helps too.</p>
@@ -254,7 +267,187 @@
     two.addEventListener('ended', () => { log(`${name}: done.`); stop(); });
   }
 
+  /* ---------- Round 4: two songs joined into one FLAC file ---------- */
+
+  const table = (poly, bits) => Array.from({ length: 256 }, (_, n) => {
+    let c = n << (bits - 8);
+    for (let k = 0; k < 8; k++) c = (c & (1 << (bits - 1))) ? ((c << 1) ^ poly) : (c << 1);
+    return c & ((1 << bits) - 1);
+  });
+  const CRC8 = table(0x07, 8), CRC16 = table(0x8005, 16);
+  const crc8 = (bytes, from, to) => { let c = 0; for (let i = from; i < to; i++) c = CRC8[c ^ bytes[i]]; return c; };
+  const crc16 = (bytes, from, to) => { let c = 0; for (let i = from; i < to; i++) c = ((c << 8) ^ CRC16[(c >> 8) ^ bytes[i]]) & 0xffff; return c; };
+
+  /** Reads a FLAC frame header at `at`: its length, block size and coded number, or null if there is none there. */
+  function frameHeader(bytes, at) {
+    if (at + 6 > bytes.length || bytes[at] !== 0xff || (bytes[at + 1] & 0xfe) !== 0xf8) return null;
+    const blockCode = bytes[at + 2] >> 4, rateCode = bytes[at + 2] & 15;
+    if (blockCode === 0 || rateCode === 15 || (bytes[at + 3] >> 4) > 10 || (bytes[at + 3] & 1)) return null;
+    let p = at + 4;
+    const first = bytes[p];
+    let extra = 0, number;
+    if (first < 0x80) number = first;
+    else if ((first & 0xe0) === 0xc0) { extra = 1; number = first & 0x1f; }
+    else if ((first & 0xf0) === 0xe0) { extra = 2; number = first & 0x0f; }
+    else if ((first & 0xf8) === 0xf0) { extra = 3; number = first & 0x07; }
+    else if ((first & 0xfc) === 0xf8) { extra = 4; number = first & 0x03; }
+    else if ((first & 0xfe) === 0xfc) { extra = 5; number = first & 0x01; }
+    else if (first === 0xfe) { extra = 6; number = 0; }
+    else return null;
+    for (let k = 1; k <= extra; k++) {
+      const b = bytes[p + k];
+      if (b === undefined || (b & 0xc0) !== 0x80) return null;
+      number = number * 64 + (b & 0x3f);
+    }
+    p += 1 + extra;
+    const numberEnd = p;
+    let block;
+    if (blockCode === 1) block = 192;
+    else if (blockCode <= 5) block = 576 << (blockCode - 2);
+    else if (blockCode === 6) { block = bytes[p] + 1; p += 1; }
+    else if (blockCode === 7) { block = ((bytes[p] << 8) | bytes[p + 1]) + 1; p += 2; }
+    else block = 256 << (blockCode - 8);
+    if (rateCode === 12) p += 1; else if (rateCode === 13 || rateCode === 14) p += 2;
+    if (p >= bytes.length || crc8(bytes, at, p) !== bytes[p]) return null;
+    return { length: p + 1 - at, block, number, numberStart: at + 4, numberEnd, variable: (bytes[at + 1] & 1) === 1 };
+  }
+
+  /**
+   * Cuts a FLAC file into its STREAMINFO and its frames. A frame runs to the next real frame header (a sync with a
+   * good header checksum, and a good checksum over the frame before it). A frame cut short at the end is dropped.
+   */
+  function flacFrames(bytes) {
+    if (String.fromCharCode(...bytes.slice(0, 4)) !== 'fLaC') throw new Error('not a FLAC stream');
+    let p = 4, info = null, last = false;
+    while (!last) {
+      last = (bytes[p] & 0x80) !== 0;
+      const type = bytes[p] & 0x7f, size = (bytes[p + 1] << 16) | (bytes[p + 2] << 8) | bytes[p + 3];
+      if (type === 0) info = bytes.slice(p + 4, p + 4 + size);
+      p += 4 + size;
+    }
+    const frames = [];
+    let start = p, head = frameHeader(bytes, start);
+    if (!head) throw new Error('no frame after the header');
+    for (let q = start + head.length; q <= bytes.length; q++) {
+      const end = q === bytes.length;
+      const next = end ? null : frameHeader(bytes, q);
+      if (!end && !next) continue;
+      if (crc16(bytes, start, q - 2) !== ((bytes[q - 2] << 8) | bytes[q - 1])) { if (end) break; continue; }
+      frames.push({ bytes: bytes.subarray(start, q), ...head });
+      if (end) break;
+      start = q; head = next; q += next.length - 1;
+    }
+    return { info, frames };
+  }
+
+  /** A number in FLAC's UTF-8-like coding. */
+  function codeNumber(n) {
+    if (n < 0x80) return [n];
+    // How many bytes follow the first: one below 2^11, two below 2^16, and so on, five more bits each.
+    let more = 1;
+    while (n >= 2 ** (5 * more + 6)) more++;
+    const out = [];
+    for (let k = 0; k < more; k++) { out.unshift(0x80 | (n % 64)); n = Math.floor(n / 64); }
+    out.unshift(((0xff << (7 - more)) & 0xff) | n);
+    return out;
+  }
+
+  /**
+   * A frame marked as one of variable-sized blocks and numbered by the sample it begins on, its header and frame
+   * checksums made again. (A stream of fixed blocks may only have a short block at its end, and the first song's
+   * last block is short; numbering by sample has no such rule.)
+   */
+  function renumber(frame, sample) {
+    const b = frame.bytes;
+    // The number sits from byte 4 of the frame; what follows it (block size, rate) is kept.
+    const head = [b[0], b[1] | 1, b[2], b[3], ...codeNumber(sample), ...b.subarray(frame.numberEnd - frame.numberStart + 4, frame.length - 1)];
+    head.push(crc8(head, 0, head.length));
+    const body = b.subarray(frame.length, b.length - 2);
+    const out = new Uint8Array(head.length + body.length + 2);
+    out.set(head, 0); out.set(body, head.length);
+    const c = crc16(out, 0, out.length - 2);
+    out[out.length - 2] = c >> 8; out[out.length - 1] = c & 0xff;
+    return out;
+  }
+
+  /** The two cuts as one FLAC file: one STREAMINFO with the right length and no checksum, then every frame. */
+  function joinFlac(a, b, again) {
+    const same = (k) => a.info[k] === b.info[k];
+    // Sample rate, channels and bits per sample sit in bytes 10 to 13 of STREAMINFO.
+    if (![10, 11, 12].every(same) || (a.info[13] & 0xf0) !== (b.info[13] & 0xf0)) log('  the two songs differ in rate, channels or depth: the join may not play');
+    const all = [...a.frames, ...b.frames];
+    const samples = all.reduce((sum, f) => sum + f.block, 0);
+    const info = a.info.slice();
+    let frames;
+    if (again) {
+      let next = 0;
+      frames = all.map((f) => { const out = renumber(f, next); next += f.block; return out; });
+      // The smallest block size, now that blocks vary.
+      const least = Math.min(...all.map((f) => f.block));
+      info[0] = least >> 8; info[1] = least & 0xff;
+    } else {
+      frames = all.map((f) => f.bytes);
+    }
+    info.fill(0, 4, 10); // the smallest and largest frame sizes: unknown
+    info[13] = (info[13] & 0xf0) | Math.floor(samples / 2 ** 32); // the length in samples, 36 bits
+    info[14] = (samples >>> 24) & 0xff; info[15] = (samples >>> 16) & 0xff; info[16] = (samples >>> 8) & 0xff; info[17] = samples & 0xff;
+    info.fill(0, 18, 34); // no MD5
+    const header = new Uint8Array([0x66, 0x4c, 0x61, 0x43, 0x80, 0, 0, 34, ...info]);
+    const rate = ((info[10] << 12) | (info[11] << 4) | (info[12] >> 4));
+    return { blob: new Blob([header, ...frames], { type: 'audio/flac' }), seconds: samples / rate, firstSeconds: a.frames.reduce((s, f) => s + f.block, 0) / rate };
+  }
+
+  async function joined(name, again) {
+    const index = Number(songSelect.value);
+    const first = tracks[index], second = tracks[index + 1];
+    if (!first || !second) throw new Error('choose an album with two songs');
+    // A player started in the tap, so that the phone lets it sound once the file is ready.
+    const audio = new Audio();
+    audio.preload = 'auto';
+    const silent = silence();
+    audio.src = silent;
+    await unlock(audio);
+    const LEAD_IN = 30;
+    const length = first.durationSeconds || 0;
+    log(`${name}: fetching the last ${LEAD_IN} s of "${first.title}" and the start of "${second.title}"`);
+    const [ta, tb] = await Promise.all([ticket(first.id, Math.max(0, length - LEAD_IN)), ticket(second.id, 0)]);
+    const [ba, bb] = await Promise.all([
+      fetch(ta.url).then((r) => r.arrayBuffer()),
+      fetch(tb.url, { headers: { Range: 'bytes=0-7999999' } }).then((r) => r.arrayBuffer()),
+    ]);
+    const a = flacFrames(new Uint8Array(ba)), b = flacFrames(new Uint8Array(bb));
+    log(`  ${a.frames.length} frames, then ${b.frames.length} frames${again ? ', renumbered' : ' as they are'}`);
+    const { blob, seconds, firstSeconds } = joinFlac(a, b, again);
+    const url = URL.createObjectURL(blob);
+    URL.revokeObjectURL(silent);
+    cleanup.push(() => { audio.pause(); audio.removeAttribute('src'); audio.load(); URL.revokeObjectURL(url); });
+    audio.src = url;
+    await audio.play();
+    log(`${name}: playing one file of ${seconds.toFixed(1)} s; the join is at ${firstSeconds.toFixed(1)} s. The player says the file is ${Number.isFinite(audio.duration) ? audio.duration.toFixed(1) + ' s' : String(audio.duration)} long.`);
+    if ('mediaSession' in navigator) {
+      const session = navigator.mediaSession;
+      session.metadata = new MediaMetadata({ title: `${first.title} → ${second.title}`, artist: 'Taiko trial', album: name });
+      const tell = () => { try { session.setPositionState({ duration: seconds, position: Math.min(audio.currentTime, seconds), playbackRate: 1 }); } catch { /* refused */ } };
+      session.setActionHandler('seekto', (details) => { log(`  lock screen: dragged to ${details.seekTime.toFixed(1)} s`); audio.currentTime = details.seekTime; tell(); });
+      session.setActionHandler('play', () => { log('  lock screen: play'); void audio.play(); });
+      session.setActionHandler('pause', () => { log('  lock screen: pause'); audio.pause(); });
+      audio.addEventListener('playing', tell);
+      audio.addEventListener('seeked', () => { log(`  moved to ${audio.currentTime.toFixed(1)} s`); tell(); });
+      cleanup.push(() => { session.metadata = null; for (const action of ['seekto', 'play', 'pause']) { try { session.setActionHandler(action, null); } catch { /* not set */ } } });
+    }
+    let crossed = false;
+    const watch = setInterval(() => {
+      if (!crossed && audio.currentTime > firstSeconds + 1) { crossed = true; log(`  past the join, still playing (${audio.paused ? 'paused' : 'playing'})`); }
+      log(`  at ${audio.currentTime.toFixed(1)} s, ${audio.paused ? 'paused' : 'playing'}${audio.error ? `, error ${audio.error.code}` : ''}`);
+    }, 5000);
+    audio.addEventListener('error', () => log(`  the player failed: error ${audio.error && audio.error.code}`));
+    audio.addEventListener('ended', () => { log(`${name}: done.`); stop(); });
+    cleanup.push(() => clearInterval(watch));
+  }
+
   const tests = {
+    async 10() { await joined('Test 10', false); },
+    async 11() { await joined('Test 11', true); },
     async 1() {
       const { whole, b, length } = await pair();
       const one = player(whole.url), two = player(b.url);
