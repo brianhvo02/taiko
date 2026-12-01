@@ -12,6 +12,7 @@
  * it on the clipboard, to send.
  */
 import { useEffect, useRef, useState } from 'react';
+import { NOW_PLAYING_WAY } from '../player/engine';
 import { store } from '../player/store';
 
 // Read once, as the page opens: the player rewrites the address as it goes (route.ts), which drops the query.
@@ -21,7 +22,7 @@ export const audioDebugOn = (): boolean => ON;
 interface Clock {
   label: string;
   context: AudioContext;
-  speaker: HTMLAudioElement | null;
+  speaker: HTMLMediaElement | null;
   anchor?: HTMLAudioElement | null;
 }
 
@@ -40,7 +41,7 @@ const stamp = (): string => new Date().toISOString().slice(11, 23);
 
 function clocks(): Clock[] {
   const { decks } = store.audioParts;
-  const list: Clock[] = decks.engine.allBuses.map((bus) => ({ label: `bus ${bus.rate}${bus.direct ? ' direct' : ' stream'}${bus.anchor ? ' + file' : ''}`, context: bus.context, speaker: bus.speaker, anchor: bus.anchor }));
+  const list: Clock[] = decks.engine.allBuses.map((bus) => ({ label: `bus ${bus.rate}${bus.direct ? ' direct' : ' stream'}${bus.anchor ? ` + file (${NOW_PLAYING_WAY})` : ''}`, context: bus.context, speaker: bus.speaker, anchor: bus.anchor }));
   if (decks.mixer) list.push({ label: `mixer ${decks.mixer.context.sampleRate}`, context: decks.mixer.context, speaker: decks.mixer.speaker });
   return list;
 }

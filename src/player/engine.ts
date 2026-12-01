@@ -36,8 +36,8 @@ export interface Bus {
   out: AudioNode;
   /** True when the sound goes straight to the context's output, and the speaker plays a silent stream. */
   direct: boolean;
-  speaker: HTMLAudioElement;
-  /** The diagnostic's silent file beside a stream speaker (NOW_PLAYING_FILE), else null. */
+  speaker: HTMLMediaElement;
+  /** The diagnostic's silent file beside a stream speaker (NOW_PLAYING_WAY), else null. */
   anchor: HTMLAudioElement | null;
   players: Set<EnginePlayer>;
 }
@@ -94,14 +94,33 @@ export function silentWav(seconds = 10, rate = 8000): Blob {
 }
 
 /**
- * A diagnostic (?audiodebug&nowplaying): where the sound leaves through a speaker playing a MediaStream (an iPhone),
- * a second element loops the silent file beside it, to tell whether the lock screen then lets its bar be dragged.
- * iOS takes a MediaStream for a live broadcast, which can't be sought. Read once as the page opens.
+ * A diagnostic (?audiodebug&nowplaying=…): where the sound leaves through a speaker playing a MediaStream (an
+ * iPhone), a second element loops the silent file beside it, to tell whether the lock screen then lets its bar be
+ * dragged. iOS takes a MediaStream for a live broadcast, which can't be sought; the question is which element it
+ * gives the lock screen to. The ways tried:
+ *
+ * - `after` (the flag alone): the file starts just after the speaker
+ * - `first`: the file starts just before the speaker
+ * - `late`: the file starts again a second after the speaker, so it is plainly the most recent sound
+ * - `video`: as `after`, but the speaker is a video element, which iOS may not give the lock screen to
+ *
+ * Read once as the page opens; '' when off.
  */
-export const NOW_PLAYING_FILE = typeof location !== 'undefined' && (() => {
+export type NowPlayingWay = '' | 'after' | 'first' | 'late' | 'video';
+export const NOW_PLAYING_WAY: NowPlayingWay = typeof location === 'undefined' ? '' : (() => {
   const query = new URLSearchParams(location.search);
-  return query.has('audiodebug') && query.has('nowplaying');
+  if (!query.has('audiodebug') || !query.has('nowplaying')) return '';
+  const way = query.get('nowplaying');
+  return way === 'first' || way === 'late' || way === 'video' ? way : 'after';
 })();
+
+/** For the `video` way: a video element that plays a stream's sound inline, never shown. */
+function quietVideo(): HTMLVideoElement {
+  const video = document.createElement('video');
+  video.playsInline = true;
+  video.setAttribute('playsinline', '');
+  return video;
+}
 
 /** The buses, one per sample rate, shared by the engine's players. */
 export class Engine {
@@ -124,7 +143,7 @@ export class Engine {
     }
     // On an iPhone the sound leaves through the speaker; on a computer it goes straight out, and the speaker loops a
     // silent file (see the top of this file).
-    const speaker = new Audio();
+    const speaker: HTMLMediaElement = !this.direct && NOW_PLAYING_WAY === 'video' ? quietVideo() : new Audio();
     let out: AudioNode;
     if (this.direct) {
       out = context.destination;
@@ -137,7 +156,7 @@ export class Engine {
       out = stream;
     }
     let anchor: HTMLAudioElement | null = null;
-    if (!this.direct && NOW_PLAYING_FILE) {
+    if (!this.direct && NOW_PLAYING_WAY) {
       this.silence ??= URL.createObjectURL(silentWav());
       anchor = new Audio(this.silence);
       anchor.loop = true;
@@ -168,9 +187,17 @@ export class Engine {
     for (const bus of this.buses.values()) {
       if (![...bus.players].some((player) => !player.paused)) continue;
       (bus as Bus & { resting?: boolean }).resting = false;
+      const anchor = bus.anchor;
+      if (anchor?.paused && NOW_PLAYING_WAY === 'first') void anchor.play().catch(() => {});
       if (bus.speaker.paused) void bus.speaker.play().catch(() => {});
-      // Started after the speaker, so that it is the most recent sound and the lock screen takes it.
-      if (bus.anchor?.paused) void bus.anchor.play().catch(() => {});
+      if (anchor?.paused) void anchor.play().catch(() => {});
+      if (anchor && NOW_PLAYING_WAY === 'late') {
+        window.setTimeout(() => {
+          if (bus.speaker.paused) return;
+          anchor.pause();
+          void anchor.play().catch(() => {});
+        }, 1000);
+      }
     }
   }
 
