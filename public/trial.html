@@ -96,7 +96,7 @@
     <div class="row"><button class="go" data-test="9">Play test 9</button></div>
   </section>
 
-  <p><strong style="color: var(--hide)">Round 4.</strong> Tests 10 and 11 join the two songs into one file, played by an ordinary player: the last 30 seconds of the first song and about the first minute of the next. Please run each with the screen on, and listen at the join (about 30 seconds in). Then run each again and lock the phone: does it keep going? And on the lock screen or in Control Center, can the bar be dragged, and does the music move there?</p>
+  <p><strong style="color: var(--hide)">Round 4.</strong> Tests 10 and 11 join the two songs into one file, played by an ordinary player: the last 10 seconds of the first song and about the first 20 seconds of the next (less than before, so it starts sooner). Please run each with the screen on, and listen at the join (about 10 seconds in). Then run each again and lock the phone: does it keep going? And on the lock screen or in Control Center, can the bar be dragged, and does the music move there?</p>
 
   <section class="test" id="t10">
     <h2>10. Both songs in one file, as they are</h2>
@@ -407,14 +407,15 @@
     const silent = silence();
     audio.src = silent;
     await unlock(audio);
-    const LEAD_IN = 30;
+    const LEAD_IN = 10;
     const length = first.durationSeconds || 0;
     log(`${name}: fetching the last ${LEAD_IN} s of "${first.title}" and the start of "${second.title}"`);
     const [ta, tb] = await Promise.all([ticket(first.id, Math.max(0, length - LEAD_IN)), ticket(second.id, 0)]);
     const [ba, bb] = await Promise.all([
       fetch(ta.url).then((r) => r.arrayBuffer()),
-      fetch(tb.url, { headers: { Range: 'bytes=0-7999999' } }).then((r) => r.arrayBuffer()),
+      fetch(tb.url, { headers: { Range: 'bytes=0-2999999' } }).then((r) => r.arrayBuffer()),
     ]);
+    log(`  fetched ${((ba.byteLength + bb.byteLength) / 1e6).toFixed(1)} MB`);
     const a = flacFrames(new Uint8Array(ba)), b = flacFrames(new Uint8Array(bb));
     log(`  ${a.frames.length} frames, then ${b.frames.length} frames${again ? ', renumbered' : ' as they are'}`);
     const { blob, seconds, firstSeconds } = joinFlac(a, b, again);
