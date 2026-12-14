@@ -8,7 +8,7 @@ Taiko (太鼓, the drum) is a music player that runs in your browser and shows a
 2. Choose audio files, with their lyrics if you have them. Or choose a whole folder.
 3. Or pair the player with a NAS server, if you or a friend run one.
 
-It is hosted at [taiko-player.pages.dev](https://taiko-player.pages.dev), deployed from `main` by CI. `npm run build` makes the same static site in `dist/`, which any static host can serve.
+It is hosted at [taiko-player.pages.dev](https://taiko-player.pages.dev), which changes when a version is released; [beta.taiko-player.pages.dev](https://beta.taiko-player.pages.dev) gets every change first. [What changed in each version](CHANGELOG.md). `npm run build` makes the same static site in `dist/`, which any static host can serve.
 
 ## Lyrics
 

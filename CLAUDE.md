@@ -17,6 +17,7 @@ npm run build          # typecheck, then the static site in dist/
 npm run server:build   # esbuild bundle: server/dist/server.mjs
 npm run server:dev     # build and run the server on :4193 against fixtures/music (not in the repo)
 npm run server:deploy  # the owner's deploy to a NAS, over ssh or run on the NAS itself (server/deploy/deploy.sh; settings in .env.local)
+npm run release -- 1.2.0   # cut a release: the changelog's notes, the version, a commit, and a tag once CI has passed (--dry-run shows what it would do)
 ```
 
 One test file: `npx vitest run src/lyrics/lyrics.test.ts`. One browser test: `npx playwright test tests/e2e/seek.spec.ts --project=chromium`. The first run needs `npx playwright install chromium firefox`.
@@ -25,9 +26,11 @@ The browser tests use made-up songs: `tests/e2e/fixtures.ts` writes a tone whose
 
 ## Deploys
 
-- **The player** is the classic Cloudflare Pages project `taiko-player` (https://taiko-player.pages.dev). `.github/workflows/ci.yml` typechecks, unit-tests and browser-tests every push and pull request, then deploys `main` to the site and `beta` to `beta.taiko-player.pages.dev`. `preview.yml` deploys any other branch by hand. Both need the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+- **The player** is the classic Cloudflare Pages project `taiko-player`, on two channels. **Beta** is https://beta.taiko-player.pages.dev: `.github/workflows/ci.yml` typechecks, unit-tests and browser-tests every push and pull request, then deploys `main` there (the Pages branch alias `beta`). **Stable** is https://taiko-player.pages.dev, which changes only on a release: `npm run release -- <x.y.z>` (`scripts/release.ts`) moves the changelog's Unreleased notes under the version, sets `package.json`'s version, pushes that commit, waits for its CI run and then pushes the tag `v<x.y.z>`; `release.yml` deploys the tag as Pages production and makes the GitHub Release. So a fix people need now needs a release (a patch is fine; see the design for patching from `release/<x.y>`). `preview.yml` deploys any other branch by hand. The workflows need the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+- **The changelog.** A user-facing change adds its line under `## Unreleased` in `CHANGELOG.md` in the same commit, in the terms of someone who uses Taiko (no refactors, tests or CI); something a person running a NAS must know or do goes under `### For self-hosters`.
+- **Versions.** A build knows its version from `git describe` (the newest `v*` tag), its channel from `TAIKO_CHANNEL` (`stable`, `beta`, else `dev`) and its commit: `scripts/build-info.ts` reads them for `vite.config.ts` and `server/build.mjs`, `src/shared/build-info.ts` holds the type and how a build is shown. The player shows its own (`ui/BuildLine.tsx`) and the NAS's, which `GET me` reports. Design: `docs/superpowers/specs/2026-12-14-versions-changelog-beta-design.md`.
 - Create Pages projects with `wrangler pages project create <name> --force`. Without `--force`, current Wrangler deploys a Worker instead and rewrites `package.json` and `vite.config.ts` for Workers.
-- **The NAS server** is deployed by hand with `npm run server:deploy`; CI doesn't touch it. A NAS only answers the production site (its `APP_URL`), so a beta or preview deploy can't use one unless its address is added there.
+- **The NAS server** is deployed by hand with `npm run server:deploy`; CI and releases don't touch it. A NAS only answers the sites in its `APP_URL` (several, comma-separated; pairing links open the first), so the beta site or a preview deploy can't use one unless its address is added there.
 
 ## Architecture
 
@@ -59,6 +62,6 @@ The browser tests use made-up songs: `tests/e2e/fixtures.ts` writes a tone whose
 - **Nothing the person picks is uploaded.** Local files are read in the browser, and the copies kept for the next visit stay in that browser.
 - **The server has no runtime dependencies** and never writes to the library; it writes only `DATA_DIR`. Every path from a request (a track id, a browse path) goes through the resolver in `paths.ts`, which refuses `..`, skipped names and anything whose real path is outside its root.
 - **Real artists, titles and lyrics never go into the repo**: tests and fixtures use made-up names. `fixtures/local` and `fixtures/music` are for real files and are not committed.
-- TypeScript is strict, with `noUnusedLocals`/`noUnusedParameters` and `verbatimModuleSyntax` (use `import type`). Relative imports have no file extension.
+- TypeScript is strict, with `noUnusedLocals`/`noUnusedParameters` and `verbatimModuleSyntax` (use `import type`). Relative imports have no file extension, except under `scripts/` and `tests/e2e/`, whose files Node runs as they are and so import each other with `.ts`.
 - The UI's copy is plain and in sentence case; a button says what it does.
 - **The look comes from the drum** (the comment at the top of `src/ui/styles.css`): indigo for the ground, the drumhead's hide for sung words and primary text, brass for "now" (the sweep's leading edge, the open song, focus), and vermilion only for notices. The lyric filling as it is sung is the one loud thing. Text buttons and fields are rectangles; circles are kept for Play, which is drawn as the drumhead with its ring of tacks, and for icon buttons. Lyrics and headings are set in Shippori Mincho, controls in Zen Kaku Gothic New.

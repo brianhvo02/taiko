@@ -46,7 +46,11 @@ docker compose up -d --build
 | `PUBLIC_BASE` | The HTTPS address devices reach the server at, ending in `/api/`, e.g. `https://nas.example.com/taiko/api/`. The server and its subcommands refuse to start without it. A proxy serving it under a sub-path must pass the path through unchanged. |
 | `LIBRARY_MOUNT` | The host folder that holds your music, bound read-only at `/library`. |
 | `LIBRARY_ROOTS` | The folders to share, as `name=folder` pairs inside the container, e.g. `Music=/library`. The names are the top-level folders the player shows. |
-| `APP_URL` | The player that pairing links open. It is also the only web origin allowed to call the server. |
+| `APP_URL` | The player that pairing links open. It is also the only web origin allowed to call the server. Several can be given, separated by commas; pairing links open the first. To use the beta player too: `https://taiko-player.pages.dev/,https://beta.taiko-player.pages.dev/`. |
+
+## Which version you run
+
+The server is built from your copy of this repository, and says which version that is when it starts (`taiko-server 1.2.0 …` in its log) and on the first screen of a paired player. To run a released version exactly, check out its tag before building: `git checkout v1.2.0`. A build from anywhere else says `dev` and the commit it was made from. [The changelog](../CHANGELOG.md) lists what each version changed, with a **For self-hosters** group when there is something to set or do.
 
 ## Pair a device
 
