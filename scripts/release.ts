@@ -50,8 +50,11 @@ function write(path: string, text: string): void {
 async function confirm(question: string): Promise<boolean> {
   if (yes || dryRun) return true;
   const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const answer = await rl.question(`${question} [y/N] `);
+  // With nobody at the keyboard (no terminal, input closed) the question would never be answered: that is a refusal.
+  const closed = new Promise<null>((resolve) => rl.once('close', () => resolve(null)));
+  const answer = await Promise.race([rl.question(`${question} [y/N] `), closed]);
   rl.close();
+  if (answer === null) throw new ReleaseError('nobody answered: run it in a terminal, or pass --yes');
   return /^y(es)?$/i.test(answer.trim());
 }
 
@@ -110,7 +113,8 @@ const VERSION_PATHS = ['CHANGELOG.md', 'package.json', 'package-lock.json'];
 
 /** Tags the release commit (HEAD) with its notes and pushes the tag. */
 function tag(changelog: string): void {
-  act('git', ['tag', '-a', `v${version}`, '-m', `${version}\n\n${sectionOf(changelog, version)}`]);
+  // verbatim: git would otherwise take the notes' `### ` headings for comments and drop them
+  act('git', ['tag', '-a', '--cleanup=verbatim', `v${version}`, '-m', `${version}\n\n${sectionOf(changelog, version)}`]);
   act('git', ['push', 'origin', `v${version}`]);
 }
 
@@ -153,10 +157,15 @@ async function cut(): Promise<void> {
   const released = cutChangelog(changelog, version, today());
   if (!(await confirm(`Release ${version}?`))) throw new ReleaseError('not released');
 
-  write(CHANGELOG, released);
-  setVersions(version);
-  act('git', ['add', ...VERSION_PATHS]);
-  act('git', ['commit', '-m', `release: ${version}`]);
+  try {
+    write(CHANGELOG, released);
+    setVersions(version);
+    act('git', ['add', ...VERSION_PATHS]);
+    act('git', ['commit', '-m', `release: ${version}`]);
+  } catch (err) {
+    // Nothing has left this machine. The files are changed but not committed, which both ways of running this refuse.
+    throw new ReleaseError(`the release commit could not be made (${err instanceof Error ? err.message.split('\n')[0] : String(err)}).\nPut the files back with\n  git restore --staged --worktree ${VERSION_PATHS.join(' ')}\nand run the release again.`);
+  }
   act('git', ['push', 'origin', branch]);
   if (dryRun) {
     console.log("would wait for the release commit's CI run, then tag v" + version + ' and push the tag');
@@ -181,6 +190,13 @@ async function finishRelease(): Promise<void> {
   act('git', ['fetch', 'origin', '--tags']);
   const changelog = readFileSync(CHANGELOG, 'utf8');
   if (read('git', ['tag', '--list', `v${version}`])) {
+    // Tagged here but the tag never reached origin (the push failed): nothing was deployed yet, so send it now.
+    if (!read('git', ['ls-remote', '--tags', 'origin', `v${version}`])) {
+      act('git', ['push', 'origin', `v${version}`]);
+      backToMain(branch, changelog);
+      console.log(`\nReleased ${version}: release.yml deploys stable from v${version}.`);
+      return;
+    }
     // tagged already: only a patch's way back to main can be left to do
     if (branch === 'main') throw new ReleaseError(`v${version} is already released`);
     backToMain(branch, changelog);

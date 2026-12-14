@@ -5,6 +5,7 @@ The player is a static web app. Your music stays on your machine; the NAS server
 ## Requirements
 
 - Docker with Compose v2.
+- Node 24 on the machine that builds the server (`npm run server:build` runs TypeScript files as they are, which needs Node 22.18 or newer).
 - An HTTPS address that reaches the container's port 8080 (a reverse proxy, Tailscale Serve, or similar). A player served over HTTPS can't call a plain-HTTP server.
 - A player to pair with: `https://taiko-player.pages.dev/` (the default `APP_URL`), or your own build of this repo on any static host.
 
