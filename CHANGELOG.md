@@ -6,6 +6,8 @@ There are two channels. **Stable** is <https://taiko-player.pages.dev>; it chang
 
 ## Unreleased
 
+## 1.0.0 — 2026-12-14
+
 The first numbered version. Everything Taiko does at 1.0.0, by area:
 
 ### Added
