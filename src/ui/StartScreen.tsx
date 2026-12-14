@@ -110,7 +110,7 @@ function NasWay({ snap, onShowSongs }: { snap: Snapshot; onShowSongs: () => void
     return (
       <section className="way nas">
         <h2>Music on your NAS</h2>
-        <p>Paired with {snap.pairing.serverName} as {snap.pairing.deviceName}.{snap.pairing.server && ` It runs Taiko server ${snap.pairing.server.version}${snap.pairing.server.channel === 'stable' ? '' : ` ${snap.pairing.server.channel}`}.`}</p>
+        <p>Paired with {snap.pairing.serverName} as {snap.pairing.deviceName}.{snap.nasBuild && ` It runs Taiko server ${snap.nasBuild.version}${snap.nasBuild.channel === 'stable' ? '' : ` ${snap.nasBuild.channel}`}.`}</p>
         {snap.user && <p className="whose">You are listening as <strong>{snap.user.name}</strong>. Your playlists follow you to every device you add.</p>}
         <div className="actions">
           <button className="plain-button primary-button" type="button" onClick={onShowSongs}>Open from NAS</button>

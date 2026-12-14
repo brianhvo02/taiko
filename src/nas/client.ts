@@ -16,8 +16,6 @@ export interface Pairing {
   deviceName: string;
   /** Whose device this is, on a NAS that has users. */
   user?: NasUser;
-  /** Which build the server was when last asked; missing for a server from before it said. */
-  server?: ServerBuild;
 }
 
 export interface PairLink {

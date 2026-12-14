@@ -2,11 +2,12 @@ name: CI
 
 on:
   push:
-    # main deploys the site to https://taiko-player.pages.dev; beta deploys to the Pages project's `beta` branch alias,
-    # https://beta.taiko-player.pages.dev
-    branches: [main, beta]
+    # main deploys the beta channel, https://beta.taiko-player.pages.dev (the Pages project's `beta` branch alias).
+    # The stable site, https://taiko-player.pages.dev, is deployed only by release.yml, from a release tag.
+    # release/<x.y> branches (a patch to the newest release) are checked here and never deployed.
+    branches: [main, 'release/**']
   pull_request:
-  # By hand too; a manual run on main or beta deploys.
+  # By hand too; a manual run on main deploys beta.
   workflow_dispatch:
 
 # The event is in the group, so a manual run never cancels a push's run on the same branch (or the other way round).
@@ -69,21 +70,25 @@ jobs:
           retention-days: 7
 
   deploy:
-    name: Deploy to Cloudflare Pages
+    name: Deploy the beta site
     needs: [check, e2e]
     if: >-
-      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta') &&
+      github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # a newer push to the branch must not cancel an upload halfway; deploys queue instead
     concurrency:
-      group: deploy-pages-${{ github.ref_name }}
+      group: deploy-pages-beta
       cancel-in-progress: false
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          # the tags and history, for the build's version (scripts/build-info.ts runs git describe)
+          fetch-depth: 0
+          filter: blob:none
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -91,6 +96,8 @@ jobs:
       - run: npm install -g npm@11.19.0
       - run: npm ci
       - run: npm run build
+        env:
+          TAIKO_CHANNEL: beta
       - run: test -f dist/index.html
       - uses: cloudflare/wrangler-action@v3
         with:
@@ -99,5 +106,5 @@ jobs:
           # Pinned, not the action's 3.x default. The project is a classic Pages project (made with
           # `wrangler pages project create --force`), and `pages deploy` uploads to it directly.
           wranglerVersion: '4.148.0'
-          # main is the production site, taiko-player.pages.dev; beta is the branch alias beta.taiko-player.pages.dev
-          command: pages deploy dist --project-name=taiko-player --branch=${{ github.ref_name }}
+          # the branch alias beta.taiko-player.pages.dev; never --branch=main here, which is the stable site
+          command: pages deploy dist --project-name=taiko-player --branch=beta

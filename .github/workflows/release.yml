@@ -1,0 +1,101 @@
+name: Release
+
+# The stable channel (docs/superpowers/specs/2026-12-14-versions-changelog-beta-design.md): a `v<x.y.z>` tag, pushed by
+# `npm run release` once the release commit's own CI run passed, deploys taiko-player.pages.dev and creates the GitHub
+# Release. No tests run here: the commit's CI run already did. The NAS server is not deployed from here: it is built
+# from a checkout by whoever runs one (npm run server:deploy).
+on:
+  push:
+    tags: ['v*']
+
+# one release at a time, never cancelled halfway
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          version="${tag#v}"
+          pkg="$(node -p 'require("./package.json").version')"
+          if [ "$version" != "$pkg" ]; then echo "::error::$tag does not match package.json's version $pkg"; exit 1; fi
+          newest="$(git tag --list 'v*' --sort=-v:refname | head -1)"
+          # stable never moves backwards
+          if [ "$tag" != "$newest" ]; then echo "::error::$tag is not the newest release tag ($newest)"; exit 1; fi
+          passed="$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=1" --jq '.total_count')"
+          if [ "$passed" = 0 ]; then echo "::error::CI has not passed on ${GITHUB_SHA::7}"; exit 1; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  site:
+    name: Deploy the stable site
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: deploy-pages-stable
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # the tags and history, for the build's version (scripts/build-info.ts runs git describe)
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm install -g npm@11.19.0 # allowScripts in package.json needs npm 11.19
+      - run: npm ci
+      - run: npm run build
+        env:
+          TAIKO_CHANNEL: stable
+      - run: test -f dist/index.html
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # Pinned, as in ci.yml. The project is a classic Pages project, and `pages deploy` uploads to it directly.
+          wranglerVersion: '4.148.0'
+          # the production site, taiko-player.pages.dev
+          command: pages deploy dist --project-name=taiko-player --branch=main
+
+  github-release:
+    name: Create the GitHub Release
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # the release's section of CHANGELOG.md (scripts/release-lib.ts; Node 24 runs the TypeScript as it is)
+      - run: node -e "import('./scripts/release-lib.ts').then(m => process.stdout.write(m.sectionOf(require('fs').readFileSync('CHANGELOG.md', 'utf8'), process.argv[1])))" "$VERSION" > notes.md
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+      - run: gh release create "$GITHUB_REF_NAME" --title "$VERSION" --notes-file notes.md --verify-tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.gate.outputs.version }}

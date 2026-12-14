@@ -22,7 +22,7 @@ import { joinRoom, openLive, sendCommand, sendState, shareRoom } from '../nas/li
 import { noteChanges, reconcile, transitionKey, withoutLostTransitions } from '../shared/playlists';
 import type { PlaylistAccess, SharedPlaylist, Transition } from '../shared/playlists';
 import { MAX_SHARED_QUEUE } from '../shared/api';
-import type { FavouritesResponse, HistoryResponse, InviteResponse, LiveDevice, NasUser, PlaybackState, RemoteCommand, Room, RoomState } from '../shared/api';
+import type { FavouritesResponse, HistoryResponse, InviteResponse, LiveDevice, NasUser, PlaybackState, RemoteCommand, Room, RoomState, ServerBuild } from '../shared/api';
 import {
   cleanLyricScale, cleanName, loadOffsets, loadPendingPlays, loadPlaylistSync, loadPlaylists, loadSession, loadSettings, saveOffset, savePendingPlays, savePlaylistSync, savePlaylists, saveSession, saveSettings, withMoved, withTracks, withoutTrack,
 } from './persist';
@@ -163,6 +163,8 @@ export interface Snapshot {
   playlistsShared: boolean;
   /** Whose device this is, on a NAS that has users. */
   user: NasUser | null;
+  /** Which build the paired NAS's server is, once it has said; null for a server from before it did. */
+  nasBuild: ServerBuild | null;
   /** The playlists other users let this one see, and the one of them that is open (`<owner id>/<playlist id>`). */
   sharedPlaylists: SharedPlaylist[];
   openShared: string | null;
@@ -232,7 +234,7 @@ class PlayerStore {
     playing: false, duration: 0, offset: 0, ...loadSettings(), notice: '',
     view: 'library', page: { kind: 'home' }, library: { state: 'idle', albums: [], scanning: false }, album: null, libraryQuery: '', searchTracks: [],
     pairing: START_PAIRING, nasState: 'idle', nasFolder: null, songsOpen: false, lyricsFromFor: null, songsTab: START_PAIRING ? 'folders' : 'device', source: { kind: 'device' },
-    playlists: START_PAIRING ? loadPlaylists(START_PAIRING.base) : [], openPlaylist: null, playlistsShared: false, user: START_PAIRING?.user ?? null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, offline: { sets: [], ids: [], busy: null, use: null }, devices: [], live: false, rooms: [], sharing: false, listeners: 0, joined: null, volume: loadVolume(), muted: false, canSetVolume: volumeCanBeSet(), mixing: false, canMix: mixerPossible(), canGapless: enginePossible(), canCast: castPossible(), casting: '', canAirplay: false, pendingPair: null, pairError: '',
+    playlists: START_PAIRING ? loadPlaylists(START_PAIRING.base) : [], openPlaylist: null, playlistsShared: false, user: START_PAIRING?.user ?? null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, offline: { sets: [], ids: [], busy: null, use: null }, devices: [], live: false, rooms: [], sharing: false, listeners: 0, joined: null, volume: loadVolume(), muted: false, canSetVolume: volumeCanBeSet(), mixing: false, canMix: mixerPossible(), canGapless: enginePossible(), canCast: castPossible(), casting: '', canAirplay: false, pendingPair: null, pairError: '',
   };
   private listeners = new Set<() => void>();
   private source: LyricsSource | null = null;
@@ -1920,15 +1922,14 @@ class PlayerStore {
     try {
       const me = await fetchMe(pairing);
       if (this.snapshot.pairing !== pairing) return;
-      const user = me.user ?? pairing.user;
-      const server = me.server ?? undefined;
-      const sameUser = user?.id === pairing.user?.id && user?.name === pairing.user?.name;
-      const sameServer = server?.version === pairing.server?.version && server?.channel === pairing.server?.channel && server?.commit === pairing.server?.commit;
-      if (sameUser && sameServer) return;
-      const { user: _user, server: _server, ...rest } = pairing;
-      const next = { ...rest, ...(user ? { user } : {}), ...(server ? { server } : {}) };
+      // Kept apart from the pairing: replacing that object makes everything still asking the NAS give up.
+      this.set({ nasBuild: me.server });
+      const user = me.user;
+      if (!user) return;
+      if (user.id === pairing.user?.id && user.name === pairing.user.name) return;
+      const next = { ...pairing, user };
       savePairing(next);
-      this.set({ pairing: next, user: user ?? null });
+      this.set({ pairing: next, user });
     } catch (error) {
       if (error instanceof NasError && error.status === 401) this.nasFailed(error, '');
     }
@@ -2498,7 +2499,7 @@ class PlayerStore {
       this.stopLive = null;
       this.liveUp = false;
       this.set({
-        pairing: null, nasState: 'idle', nasFolder: null, playlists: [], openPlaylist: null, playlistsShared: false, user: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, devices: [], live: false, rooms: [], sharing: false, listeners: 0, joined: null, songsTab: 'device',
+        pairing: null, nasState: 'idle', nasFolder: null, playlists: [], openPlaylist: null, playlistsShared: false, user: null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, devices: [], live: false, rooms: [], sharing: false, listeners: 0, joined: null, songsTab: 'device',
         library: { state: 'idle', albums: [], scanning: false }, album: null, page: { kind: 'home' }, searchTracks: [],
         notice: 'This device is no longer paired with the NAS. Ask its owner for a new invite.',
       });
@@ -2557,7 +2558,7 @@ class PlayerStore {
     if (!link) return;
     try {
       const pairing = await pair(link, deviceName);
-      this.set({ pairing, pendingPair: null, pairError: '', nasFolder: null, playlists: loadPlaylists(pairing.base), openPlaylist: null, user: pairing.user ?? null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, songsTab: 'folders' });
+      this.set({ pairing, pendingPair: null, pairError: '', nasFolder: null, playlists: loadPlaylists(pairing.base), openPlaylist: null, user: pairing.user ?? null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, songsTab: 'folders' });
       void this.syncPlaylists().then(() => this.repointStored());
       void this.refreshUser();
       void this.loadShared();
@@ -2586,7 +2587,7 @@ class PlayerStore {
       this.audio.load();
     }
     this.set({
-      pairing: null, nasState: 'idle', nasFolder: null, playlists: [], openPlaylist: null, playlistsShared: false, user: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, devices: [], live: false, rooms: [], sharing: false, listeners: 0, joined: null, songsTab: 'device',
+      pairing: null, nasState: 'idle', nasFolder: null, playlists: [], openPlaylist: null, playlistsShared: false, user: null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, devices: [], live: false, rooms: [], sharing: false, listeners: 0, joined: null, songsTab: 'device',
       library: { state: 'idle', albums: [], scanning: false }, album: null, page: { kind: 'home' }, searchTracks: [], view: 'library',
       ...(playingFromNas ? { currentId: null, currentTrack: null, queue: [], song: null, lyricsNames: [], songInfo: null, usInfo: null } : {}),
     });

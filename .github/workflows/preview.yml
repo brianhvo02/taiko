@@ -1,7 +1,8 @@
 name: Preview deploy
 
 # manual only: deploys the branch the run was started on as a Cloudflare Pages preview.
-# main and beta are refused here; their deploys stay in ci.yml, gated on the tests.
+# main is refused here (ci.yml deploys it to the beta channel, gated on the tests), and so is a branch named beta,
+# which would take over the beta channel's address.
 on:
   workflow_dispatch:
 
