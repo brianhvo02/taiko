@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NEVER_SYNCED, acceptPlaylists, noteChanges, reconcile, toSavedTrack, withoutLostTransitions } from './playlists';
+import { MAX_MISSING_LISTED, NEVER_SYNCED, acceptPlaylists, noteChanges, reconcile, toAppleLink, toPlaylists, toSavedTrack, withoutLostTransitions } from './playlists';
 import type { Playlist } from './playlists';
 
 const song = (id: string) => ({ id, title: id, artist: '', album: '', trackNumber: null, discNumber: null, durationSeconds: null });
@@ -83,5 +83,47 @@ describe('acceptPlaylists', () => {
     expect(acceptPlaylists([{ ...list('a'), name: 'n'.repeat(81) }])).toBeNull();
     expect(acceptPlaylists([list('a', 'x'.repeat(2001))])).toBeNull();
     expect(acceptPlaylists(Array.from({ length: 501 }, (_, i) => list(`p${i}`)))).toBeNull();
+  });
+});
+
+describe('the Apple Music link', () => {
+  const link = { id: 'p.abc', rev: 2, missing: [{ title: 'Paper Lanterns', artist: 'Midori Vale' }], missingCount: 1 };
+
+  it('is read as it was written', () => {
+    expect(toAppleLink(link)).toEqual(link);
+    expect(toAppleLink({ ...link, problem: 'Apple Music could not be reached.' })).toEqual({ ...link, problem: 'Apple Music could not be reached.' });
+    expect(toAppleLink({ id: 'p.abc', rev: 0 })).toEqual({ id: 'p.abc', rev: 0, missing: [], missingCount: 0 });
+  });
+
+  it('is nothing without an id and a whole revision number', () => {
+    for (const bad of [null, 'p.abc', { rev: 1 }, { id: '', rev: 1 }, { id: 5, rev: 1 }, { id: 'x'.repeat(201), rev: 1 }, { id: 'p', rev: -1 }, { id: 'p', rev: 1.5 }, { id: 'p', rev: '2' }]) {
+      expect(toAppleLink(bad)).toBeNull();
+    }
+  });
+
+  it('lists at most 500 missing songs, leaves out what is not one, and counts at least what it lists', () => {
+    const many = Array.from({ length: 600 }, (_, i) => ({ title: `Song ${i}`, artist: '' }));
+    const cut = toAppleLink({ ...link, missing: many, missingCount: 600 })!;
+    expect(cut.missing).toHaveLength(MAX_MISSING_LISTED);
+    expect(cut.missingCount).toBe(600);
+    const mixed = toAppleLink({ ...link, missing: [{ title: 'Kept', artist: 7 }, { artist: 'No title' }, 'x', { title: 't'.repeat(400), artist: 'a'.repeat(400) }], missingCount: 1 })!;
+    expect(mixed.missing).toEqual([{ title: 'Kept', artist: '' }, { title: 't'.repeat(300), artist: 'a'.repeat(300) }]);
+    expect(mixed.missingCount).toBe(2);
+    expect(toAppleLink({ ...link, missingCount: 'many' })!.missingCount).toBe(1);
+    expect(toAppleLink({ ...link, problem: '' })).not.toHaveProperty('problem');
+    expect(toAppleLink({ ...link, problem: 'p'.repeat(400) })!.problem).toHaveLength(300);
+  });
+
+  it('stays on a stored playlist, with when it last changed', () => {
+    const stored = { ...list('a', 'x'), apple: link, changedAt: '2026-12-14T03:00:00.000Z' };
+    expect(toPlaylists([stored])).toEqual([stored]);
+    expect(acceptPlaylists([stored])).toEqual([stored]);
+  });
+
+  it('is dropped when misshapen, and the playlist is kept', () => {
+    expect(toPlaylists([{ ...list('a', 'x'), apple: { id: 5 }, changedAt: 'soon' }])).toEqual([list('a', 'x')]);
+    expect(acceptPlaylists([{ ...list('a', 'x'), apple: { id: 5 }, changedAt: 12 }])).toEqual([list('a', 'x')]);
+    // A playlist from before there were links is as it was.
+    expect(acceptPlaylists([list('a', 'x')])).toEqual([list('a', 'x')]);
   });
 });

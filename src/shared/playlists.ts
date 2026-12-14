@@ -32,6 +32,29 @@ export const MAX_TRANSITION_TRIM = 120;
 /** What names a join in a playlist's `transitions`: the song before and the song after, by id. */
 export const transitionKey = (from: string, to: string): string => `${from}>${to}`;
 
+/** The most missing songs a link lists by name; `missingCount` says how many there are in all. */
+export const MAX_MISSING_LISTED = 500;
+const MAX_APPLE_ID = 200;
+const MAX_LINK_TEXT = 300;
+
+/**
+ * What ties a playlist to an Apple Music playlist it is kept in step with. Taiko never talks to Apple: a companion
+ * paired as one of the owner's devices (Ringobushi) does the syncing through the playlist routes, and only it
+ * writes this. The player shows it and carries it through its own changes.
+ */
+export interface AppleLink {
+  /** The Apple Music library playlist this one follows (`p.…`). */
+  id: string;
+  /** A number the companion raises each time it writes this playlist's songs, name or link. */
+  rev: number;
+  /** Songs of the Apple playlist that aren't on the NAS, in the playlist's order. At most `MAX_MISSING_LISTED`. */
+  missing: { title: string; artist: string }[];
+  /** How many are missing in all. */
+  missingCount: number;
+  /** Set when the last sync couldn't finish or is held: a sentence the player shows as it is. */
+  problem?: string;
+}
+
 export interface Playlist {
   id: string;
   name: string;
@@ -39,6 +62,22 @@ export interface Playlist {
   access?: PlaylistAccess;
   /** The joins the listener has shaped, by `transitionKey`. Every other join is as the player's settings say. */
   transitions?: Record<string, Transition>;
+  /** Present when the playlist is kept in step with an Apple Music playlist. */
+  apple?: AppleLink;
+  /** ISO time the NAS last saw this playlist's name or its sequence of songs change. The NAS's alone: what a device sends is ignored. */
+  changedAt?: string;
+}
+
+/** A stored link, or null when what was stored isn't one. Its lists and texts are kept inside what the NAS keeps. */
+export function toAppleLink(value: unknown): AppleLink | null {
+  if (!isObject(value) || typeof value.id !== 'string' || !value.id || value.id.length > MAX_APPLE_ID) return null;
+  if (typeof value.rev !== 'number' || !Number.isSafeInteger(value.rev) || value.rev < 0) return null;
+  const missing = (Array.isArray(value.missing) ? value.missing : [])
+    .flatMap((entry): AppleLink['missing'] => (isObject(entry) && typeof entry.title === 'string' ? [{ title: entry.title.slice(0, MAX_LINK_TEXT), artist: text(entry.artist).slice(0, MAX_LINK_TEXT) }] : []))
+    .slice(0, MAX_MISSING_LISTED);
+  const counted = typeof value.missingCount === 'number' && Number.isSafeInteger(value.missingCount) ? value.missingCount : 0;
+  const problem = text(value.problem).slice(0, MAX_LINK_TEXT);
+  return { id: value.id, rev: value.rev, missing, missingCount: Math.max(counted, missing.length), ...(problem ? { problem } : {}) };
 }
 
 /** A stored transition, or null when what was stored isn't one. Numbers are kept inside what the player allows. */
@@ -115,7 +154,9 @@ export function toPlaylists(value: unknown): Playlist[] {
     if (!isObject(entry) || typeof entry.id !== 'string' || !entry.id || typeof entry.name !== 'string') return [];
     const access: { access?: PlaylistAccess } = entry.access === 'public' || entry.access === 'collaborative' ? { access: entry.access } : {};
     const transitions = toTransitions(entry.transitions);
-    return [{ id: entry.id, name: entry.name, tracks: toSavedTracks(entry.tracks), ...access, ...(transitions ? { transitions } : {}) }];
+    const apple = toAppleLink(entry.apple);
+    const changedAt = typeof entry.changedAt === 'string' && Number.isFinite(Date.parse(entry.changedAt)) ? entry.changedAt : null;
+    return [{ id: entry.id, name: entry.name, tracks: toSavedTracks(entry.tracks), ...access, ...(transitions ? { transitions } : {}), ...(apple ? { apple } : {}), ...(changedAt ? { changedAt } : {}) }];
   });
 }
 
