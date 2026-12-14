@@ -11,11 +11,17 @@
  * or its sequence of songs differ from what was kept. A device's own value for it is never used, so the time can be
  * set beside another service's (the Apple Music sync asks which side was edited last).
  *
+ * A playlist linked to Apple Music (`apple`) is guarded here, whatever player sent the change: only a copy that
+ * carries the link at the stored revision replaces the stored one whole. A copy without the link (an older player
+ * drops it) or at a lower revision was made before the last sync wrote the playlist, and is brought together with
+ * the stored one by `withStaleCopy`. A higher revision is the companion's own write: it is taken whole, and ends
+ * the link when it says `ended`. Devices never change the link itself.
+ *
  * The file is read on every request and written whole, like the pairing store. A file from before there were users
  * holds one set, which becomes the owner's.
  */
 import path from 'node:path';
-import { toPlaylists } from '../../src/shared/playlists';
+import { toPlaylists, withStaleCopy } from '../../src/shared/playlists';
 import type { Playlist, SavedTrack } from '../../src/shared/playlists';
 import { OWNER_ID } from './auth';
 import { readJsonFile, writeJsonAtomic } from './store';
@@ -45,6 +51,17 @@ function stamped(stored: Playlist | undefined, playlist: Playlist, now: string):
   const { changedAt: _sent, ...rest } = playlist;
   if (!stored || stored.name !== playlist.name || !sameSongs(stored, playlist)) return { ...rest, changedAt: now };
   return stored.changedAt ? { ...rest, changedAt: stored.changedAt } : rest;
+}
+
+/** A playlist a device sent, as it may replace the stored one (see the guard on linked playlists above). */
+function guarded(stored: Playlist | undefined, sent: Playlist): Playlist {
+  const { apple, ...unlinked } = sent;
+  const has = stored?.apple;
+  // No link to guard: the link sent, if it is a live one, begins here.
+  if (!has) return apple && !apple.ended ? sent : unlinked;
+  if (apple && apple.rev > has.rev) return apple.ended ? unlinked : sent;
+  if (apple && apple.rev === has.rev) return { ...unlinked, apple: has };
+  return withStaleCopy(stored, sent);
 }
 
 export class PlaylistStore {
@@ -78,7 +95,7 @@ export class PlaylistStore {
     if (current.version !== base) return null;
     const stored = new Map(current.playlists.map((playlist) => [playlist.id, playlist]));
     const now = this.now().toISOString();
-    file.users[userId] = { version: current.version + 1, playlists: playlists.map((playlist) => stamped(stored.get(playlist.id), playlist, now)) };
+    file.users[userId] = { version: current.version + 1, playlists: playlists.map((playlist) => stamped(stored.get(playlist.id), guarded(stored.get(playlist.id), playlist), now)) };
     writeJsonAtomic(this.file, file);
     return file.users[userId];
   }

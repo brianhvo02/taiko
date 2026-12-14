@@ -53,6 +53,8 @@ export interface AppleLink {
   missingCount: number;
   /** Set when the last sync couldn't finish or is held: a sentence the player shows as it is. */
   problem?: string;
+  /** Only ever sent, never kept: the companion's word that the link is over. The NAS then keeps the playlist without a link. */
+  ended?: true;
 }
 
 export interface Playlist {
@@ -77,7 +79,7 @@ export function toAppleLink(value: unknown): AppleLink | null {
     .slice(0, MAX_MISSING_LISTED);
   const counted = typeof value.missingCount === 'number' && Number.isSafeInteger(value.missingCount) ? value.missingCount : 0;
   const problem = text(value.problem).slice(0, MAX_LINK_TEXT);
-  return { id: value.id, rev: value.rev, missing, missingCount: Math.max(counted, missing.length), ...(problem ? { problem } : {}) };
+  return { id: value.id, rev: value.rev, missing, missingCount: Math.max(counted, missing.length), ...(problem ? { problem } : {}), ...(value.ended === true ? { ended: true } : {}) };
 }
 
 /** A stored transition, or null when what was stored isn't one. Numbers are kept inside what the player allows. */
@@ -108,6 +110,23 @@ export function withoutLostTransitions(playlist: Playlist): Playlist {
   });
   const { transitions: _all, ...rest } = playlist;
   return kept.length ? { ...rest, transitions: Object.fromEntries(kept) } : rest;
+}
+
+/**
+ * A linked playlist as the NAS has it, with what can safely be taken from a device's copy made before the last
+ * sync wrote it: the device's songs that the NAS's copy lacks go on the end, and its sharing and joins are kept.
+ * The songs the sync added stay, so the sync never takes them for songs the listener removed (and removes them
+ * from Apple Music). The device's removals, order and name from that time are lost.
+ */
+export function withStaleCopy(nas: Playlist, device: Playlist): Playlist {
+  const has = new Set(nas.tracks.map((track) => track.id));
+  const { access: _access, transitions: _transitions, ...kept } = nas;
+  return withoutLostTransitions({
+    ...kept,
+    tracks: [...nas.tracks, ...device.tracks.filter((track) => !has.has(track.id))],
+    ...(device.access ? { access: device.access } : {}),
+    ...(device.transitions ? { transitions: device.transitions } : {}),
+  });
 }
 
 /** Someone else's playlist, as the NAS shows it to a user who may see it. */
@@ -202,6 +221,9 @@ export const NEVER_SYNCED: PlaylistSync = { version: null, dirty: [], deleted: [
  * mixed), one made here is added, and one deleted here is left out. The first time, every playlist on the device
  * that the NAS doesn't have is added, so nothing made before sharing began is lost. `push` says whether the
  * result differs from the NAS's and should be sent to it.
+ *
+ * One exception: a playlist linked to Apple Music that a sync wrote since this device last agreed (the two copies'
+ * `apple.rev` differ) isn't replaced by the copy changed here; the two are brought together by `withStaleCopy`.
  */
 export function reconcile(local: Playlist[], remote: Playlist[], sync: PlaylistSync): { playlists: Playlist[]; push: boolean } {
   const mine = new Map(local.map((playlist) => [playlist.id, playlist]));
@@ -215,7 +237,8 @@ export function reconcile(local: Playlist[], remote: Playlist[], sync: PlaylistS
     if (deleted.has(playlist.id)) { push = true; continue; }
     const changed = dirty.has(playlist.id) ? mine.get(playlist.id) : undefined;
     if (changed) push = true;
-    playlists.push(changed ?? playlist);
+    const synced = changed?.apple && playlist.apple && changed.apple.rev !== playlist.apple.rev;
+    playlists.push(changed ? (synced ? withStaleCopy(playlist, changed) : changed) : playlist);
   }
   for (const playlist of local) {
     if (theirs.has(playlist.id) || !(first || dirty.has(playlist.id))) continue;

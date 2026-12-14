@@ -161,6 +161,8 @@ export function toAppleLink(value: unknown): AppleLink | null;
   - and `push` is true.
   Every other case is exactly as now, including a linked playlist the device deleted (it stays deleted) and one whose `rev` are equal (the device's copy replaces the NAS's whole).
 
+> **Changed during the build** (see the spec's "The NAS applies the same guard itself"): the merge is one shared function, `withStaleCopy(nas, device)`, used by `reconcile` and by `PlaylistStore.replace` (`server/src/playlists.ts`, tested in `server/src/playlists.test.ts`); the merged playlist takes the NAS's name, not the device's; `AppleLink` gains `ended?: true`.
+
 - [ ] **Step 1: Failing tests.** With the NAS holding a linked playlist at `rev: 4` with songs `a, b, c`:
   - the device's dirty copy at `rev: 3` with songs `c, a, x` gives `a, b, c, x`, the NAS's `apple`, the device's name, and `push: true`;
   - the device's transition `c>a` is kept and its transition `a>gone` is dropped;

@@ -72,3 +72,59 @@ describe('when a playlist last changed', () => {
     expect(store.replaceTracks('friend', 'a', [song('x'), song('y')])).toMatchObject({ changedAt: LATER });
   });
 });
+
+describe('a playlist linked to Apple Music', () => {
+  let dir: string;
+  let store: PlaylistStore;
+  const link = (rev: number) => ({ id: 'p.abc', rev, missing: [], missingCount: 0 });
+  const linked = (rev: number, ...songs: string[]): Playlist => ({ ...list('a', ...songs), apple: link(rev) });
+  const send = (...playlists: Playlist[]): Playlist[] => store.replace('owner', store.of('owner').version, playlists)!.playlists;
+  const ids = (playlist: Playlist): string[] => playlist.tracks.map((track) => track.id);
+
+  beforeEach(() => {
+    dir = tempDir();
+    store = new PlaylistStore(dir, () => new Date('2026-12-14T03:00:00.000Z'));
+    send(linked(4, 'a', 'b', 'c'));
+  });
+  afterEach(() => removeDir(dir));
+
+  it('keeps what a sync wrote when a device that has not seen it sends its copy', () => {
+    // A player from before there were links sends the playlist without its link.
+    const [fromOld] = send(list('a', 'c', 'a', 'x'));
+    expect(ids(fromOld)).toEqual(['a', 'b', 'c', 'x']);
+    expect(fromOld.apple).toEqual(link(4));
+    // A device that last saw an earlier sync.
+    const [fromStale] = send(linked(3, 'y'));
+    expect(ids(fromStale)).toEqual(['a', 'b', 'c', 'x', 'y']);
+    expect(fromStale.apple).toEqual(link(4));
+    expect(store.of('owner').playlists).toEqual([fromStale]);
+  });
+
+  it('takes a device\'s copy whole when it has seen the last sync, but never its word on the link', () => {
+    const [kept] = send({ ...linked(4, 'c', 'a'), apple: { ...link(4), missingCount: 9, problem: 'made up' } });
+    expect(ids(kept)).toEqual(['c', 'a']);
+    expect(kept.apple).toEqual(link(4));
+    expect(send({ ...linked(4, 'c'), apple: { ...link(4), ended: true } })[0].apple).toEqual(link(4));
+  });
+
+  it('takes the companion\'s write, which carries a higher revision, whole', () => {
+    const next = { ...link(5), missing: [{ title: 'Paper Lanterns', artist: 'Midori Vale' }], missingCount: 1 };
+    expect(send({ ...linked(5, 'b'), apple: next })).toMatchObject([{ tracks: [{ id: 'b' }], apple: next }]);
+  });
+
+  it('ends the link when the companion says so, and is then a playlist like any other', () => {
+    const [ended] = send({ ...linked(5, 'a', 'b', 'c'), apple: { ...link(5), ended: true } });
+    expect(ended).not.toHaveProperty('apple');
+    expect(ids(send(list('a', 'c'))[0])).toEqual(['c']);
+  });
+
+  it('lets a device delete it', () => {
+    expect(send()).toEqual([]);
+  });
+
+  it('takes a link on a playlist that had none, but not one that is already ended', () => {
+    send(list('b', 'x'));
+    expect(send({ ...list('b', 'x'), apple: link(1) })[0].apple).toEqual(link(1));
+    expect(send({ ...list('c', 'x'), apple: { ...link(1), ended: true } })[0]).not.toHaveProperty('apple');
+  });
+});

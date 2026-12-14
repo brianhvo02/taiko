@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_MISSING_LISTED, NEVER_SYNCED, acceptPlaylists, noteChanges, reconcile, toAppleLink, toPlaylists, toSavedTrack, withoutLostTransitions } from './playlists';
+import { MAX_MISSING_LISTED, NEVER_SYNCED, acceptPlaylists, noteChanges, reconcile, toAppleLink, toPlaylists, toSavedTrack, withStaleCopy, withoutLostTransitions } from './playlists';
 import type { Playlist } from './playlists';
 
 const song = (id: string) => ({ id, title: id, artist: '', album: '', trackNumber: null, discNumber: null, durationSeconds: null });
@@ -125,5 +125,38 @@ describe('the Apple Music link', () => {
     expect(acceptPlaylists([{ ...list('a', 'x'), apple: { id: 5 }, changedAt: 12 }])).toEqual([list('a', 'x')]);
     // A playlist from before there were links is as it was.
     expect(acceptPlaylists([list('a', 'x')])).toEqual([list('a', 'x')]);
+  });
+});
+
+describe('a stale copy of a linked playlist', () => {
+  const linked = (rev: number, ...songs: string[]): Playlist => ({ ...list('a', ...songs), apple: { id: 'p.abc', rev, missing: [], missingCount: 0 } });
+  const cut = { kind: 'cut' as const, seconds: 0, leave: 0, startAt: 0 };
+  const nas = { ...linked(4, 'a', 'b', 'c'), name: 'From Apple', changedAt: '2026-12-14T03:00:00.000Z' };
+  const dirty = { version: 7, dirty: ['a'], deleted: [] };
+
+  it('adds its new songs to the NAS\'s copy, and loses its removals, order and name', () => {
+    const stale = { ...linked(3, 'c', 'a', 'x'), name: 'Old name', access: 'public' as const, transitions: { 'c>a': cut, 'a>gone': cut } };
+    expect(withStaleCopy(nas, stale)).toEqual({ ...linked(4, 'a', 'b', 'c', 'x'), name: 'From Apple', changedAt: nas.changedAt, access: 'public', transitions: { 'c>a': cut } });
+  });
+
+  it('is what a device\'s changed copy becomes when a sync wrote the playlist since', () => {
+    const merged = reconcile([linked(3, 'c', 'a', 'x')], [nas], dirty);
+    expect(merged.push).toBe(true);
+    expect(merged.playlists).toEqual([{ ...linked(4, 'a', 'b', 'c', 'x'), name: 'From Apple', changedAt: nas.changedAt }]);
+  });
+
+  it('replaces the NAS\'s copy whole, as ever, when no sync came between or either copy is not linked', () => {
+    expect(reconcile([linked(4, 'c', 'a')], [nas], dirty).playlists).toEqual([linked(4, 'c', 'a')]);
+    expect(reconcile([list('a', 'c', 'a')], [nas], dirty).playlists).toEqual([list('a', 'c', 'a')]);
+    expect(reconcile([linked(3, 'c')], [list('a', 'a', 'b')], dirty).playlists).toEqual([linked(3, 'c')]);
+  });
+
+  it('stays deleted when the device deleted it', () => {
+    expect(reconcile([], [nas], { version: 7, dirty: [], deleted: ['a'] })).toEqual({ playlists: [], push: true });
+  });
+
+  it('keeps that a link has ended only when it says so', () => {
+    expect(toAppleLink({ id: 'p.abc', rev: 5, ended: true })).toEqual({ id: 'p.abc', rev: 5, missing: [], missingCount: 0, ended: true });
+    expect(toAppleLink({ id: 'p.abc', rev: 5, ended: 'yes' })).not.toHaveProperty('ended');
   });
 });

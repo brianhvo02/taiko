@@ -87,6 +87,8 @@ interface AppleLink {
   missingCount: number;
   /** Set when the last sync couldn't finish or is held; a sentence the player shows as it is. */
   problem?: string;
+  /** Only ever sent: the companion's word that the link is over. */
+  ended?: true;
 }
 
 interface Playlist {
@@ -100,7 +102,13 @@ interface Playlist {
 - `toPlaylists` and `acceptPlaylists` keep `apple` (validated, strings capped like the rest) instead of dropping it.
 - `changedAt` is the server's alone. In `PUT playlists` and `PUT playlists/shared/:owner/:id` the server compares each playlist with the stored one: a new playlist, a different name or a different sequence of song ids gets the present time; otherwise the stored value is kept. What a device sends for it is ignored. This is what "edited last" is measured by on Taiko's side.
 - The player carries `apple` and `changedAt` through its own edits. Only Ringobushi writes `apple`, and only when something in the playlist changed: an idle sync writes nothing, so it doesn't raise the playlists' version every 15 minutes. When Ringobushi last looked is shown on its own page, not in Taiko.
-- **A device's stale copy doesn't undo a sync.** `reconcile` today replaces the NAS's copy of a playlist whole with a device's changed one. For a linked playlist that would let a phone that was offline for a week wipe out what the sync added, and the sync would then read those songs as removed in Taiko and remove them from Apple. So `reconcile` gains one rule: when a device's changed copy and the NAS's copy are both linked and their `apple.rev` differ (a sync wrote the playlist since the device last agreed), the result is the NAS's copy with the device's songs that it lacks added at the end, and the device's name, access and transitions. The device's adds survive; its removals and its order from that offline time are lost, and nothing is removed from Apple by mistake. (The controller's call. Every other case is as today.)
+- **A device's stale copy doesn't undo a sync.** `reconcile` today replaces the NAS's copy of a playlist whole with a device's changed one. For a linked playlist that would let a phone that was offline for a week wipe out what the sync added, and the sync would then read those songs as removed in Taiko and remove them from Apple. So `reconcile` gains one rule: when a device's changed copy and the NAS's copy are both linked and their `apple.rev` differ (a sync wrote the playlist since the device last agreed), the result is the NAS's copy with the device's songs that it lacks added at the end, and the device's access and transitions (`withStaleCopy`). The device's adds survive; its removals, its order and its name from that offline time are lost, and nothing is removed from Apple or renamed there by mistake. (The controller's call. Every other case is as today.)
+- **The NAS applies the same guard itself**, because a phone or an open tab can run an older player build for a while (the service worker keeps the old site), and that build has no such rule and drops `apple` when it sends a playlist. In `PUT playlists`, for a playlist whose stored copy is linked:
+  - a copy carrying the link at the stored `rev` replaces it whole, except that the stored `apple` is kept (devices never change the link);
+  - a copy without the link, or at a lower `rev`, is brought together with the stored one by `withStaleCopy`;
+  - a copy at a higher `rev` is the companion's own write and is taken whole. The companion ends a link by sending `apple.ended: true` at a higher `rev`; the playlist is then kept without a link.
+  So Ringobushi must raise `rev` on every write, and until an out-of-date player updates, its removals and reorders of a linked playlist don't stick.
+- Not covered: a collaborator's change to a linked playlist that is also collaborative (`PUT playlists/shared/:owner/:id` replaces the songs whole and carries no `rev`). To settle before phase 3.
 - An open tab of an older player build drops fields it doesn't know when it sends a playlist. Ringobushi keeps its own record of the links and writes `apple` again at the next sync, so a dropped label comes back.
 
 ### In the player
@@ -177,7 +185,7 @@ An entry is one place in the Apple playlist, or one Taiko-only song: its catalog
 
 - Ringobushi's page lists the Apple playlists with a "Link" button each. Linking makes a new Taiko playlist with the Apple name; the first sync fills it in Apple's order.
 - A playlist Apple says can't be edited (one made by Apple or by someone else) can be linked; it is followed one way. Changes the owner makes to its Taiko copy stay in Taiko, and the page says so.
-- For each link the page shows when it last synced, how many songs are missing and which, anything held or waiting to be written, and "Sync now" and "Unlink". Unlinking removes `apple` from the Taiko playlist and leaves both playlists.
+- For each link the page shows when it last synced, how many songs are missing and which, anything held or waiting to be written, and "Sync now" and "Unlink". Unlinking ends the link on the Taiko playlist (`apple.ended` at a higher `rev`) and leaves both playlists.
 - A linked playlist that is gone from Taiko, or gone from Apple, ends its link the same way.
 
 ## Phases
