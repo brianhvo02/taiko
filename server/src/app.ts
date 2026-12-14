@@ -23,7 +23,7 @@ import { MovedRecord } from './moved';
 import { LibraryPaths, byNameNumeric, decodeTrackId, encodeTrackId, listFolder, stemOf } from './paths';
 import type { FolderListing, ResolvedTrack } from './paths';
 import { sendAudioFile } from './ranges';
-import { VERSION } from './version';
+import { BUILD } from './build';
 import { TagCache } from './tag-cache';
 import { findCover, sendCover } from './cover';
 
@@ -287,7 +287,7 @@ export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResp
 
     if (parts.length === 1 && parts[0] === 'health') {
       allow(req, 'GET');
-      sendJson(req, res, 200, { ok: true, name: 'taiko-server', version: VERSION } satisfies HealthResponse);
+      sendJson(req, res, 200, { ok: true, name: 'taiko-server', version: BUILD.version } satisfies HealthResponse);
       return;
     }
 
@@ -317,7 +317,7 @@ export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResp
         res.writeHead(204).end();
         return;
       }
-      sendJson(req, res, 200, { serverName: config.serverName, deviceName: device.name, user: publicUser(pairing.userOf(device)) } satisfies MeResponse);
+      sendJson(req, res, 200, { serverName: config.serverName, deviceName: device.name, user: publicUser(pairing.userOf(device)), server: { version: BUILD.version, channel: BUILD.channel, commit: BUILD.commit } } satisfies MeResponse);
       return;
     }
 

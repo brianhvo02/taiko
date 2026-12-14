@@ -19,7 +19,8 @@ import type { User } from './auth';
 import { loadConfig } from './config';
 import { Library } from './library';
 import { TagCache } from './tag-cache';
-import { VERSION } from './version';
+import { formatBuild } from '../../src/shared/build-info';
+import { BUILD } from './build';
 
 const USAGE = `Usage:
   server.mjs                     start the server
@@ -59,7 +60,7 @@ function serve(): void {
 
   server.listen(config.port, () => {
     const roots = config.roots.map((root) => `${root.name}=${root.dir}`).join(', ');
-    const started = `taiko-server ${VERSION} on port ${config.port}, serving ${config.publicBase}; roots: ${roots}`;
+    const started = `taiko-server ${formatBuild(BUILD)} on port ${config.port}, serving ${config.publicBase}; roots: ${roots}`;
     if (!library.enabled) {
       // The folder browser reads a folder when asked, so nothing is scanned and `GET library` says it is off.
       log(`${started}; library off (LIBRARY_SCAN)`);

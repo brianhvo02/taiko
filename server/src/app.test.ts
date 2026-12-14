@@ -116,6 +116,7 @@ describe('the whole flow', () => {
     const health = await app.call('GET', 'health');
     expect(health.status).toBe(200);
     expect(health.json()).toMatchObject({ ok: true, name: 'taiko-server' });
+    expect(health.json<{ version: string }>().version).toMatch(/^\d+\.\d+\.\d+$/);
 
     // pair
     const { code } = app.pairing.createCode();
@@ -127,8 +128,10 @@ describe('the whole flow', () => {
 
     // me
     const me = await app.call('GET', 'me', { token });
+    // Which build the NAS is: its version, its channel (a test is never a released build) and its commit.
+    expect(me.json<{ server: unknown }>().server).toEqual({ version: expect.stringMatching(/^\d+\.\d+\.\d+$/), channel: 'dev', commit: expect.stringMatching(/^([0-9a-f]{7}|unknown)/) });
     expect(me.status).toBe(200);
-    expect(me.json()).toEqual({ serverName: 'Test NAS', deviceName: 'Kitchen tablet', user: { id: 'owner', name: 'Owner', owner: true } });
+    expect(me.json()).toEqual({ serverName: 'Test NAS', deviceName: 'Kitchen tablet', user: { id: 'owner', name: 'Owner', owner: true }, server: expect.anything() });
 
     // library
     const library = await app.call('GET', 'library', { token });
@@ -563,7 +566,7 @@ describe('users and their playlists', () => {
     const aki = home.pairing.addUser('Aki')!;
     const owner = await pair(home, 'Owner phone');
     const friend = await pairFor(home, aki.id, 'Aki phone');
-    expect((await home.call('GET', 'me', { token: friend })).json()).toEqual({ serverName: 'Test NAS', deviceName: 'Aki phone', user: { id: aki.id, name: 'Aki', owner: false } });
+    expect((await home.call('GET', 'me', { token: friend })).json()).toEqual({ serverName: 'Test NAS', deviceName: 'Aki phone', user: { id: aki.id, name: 'Aki', owner: false }, server: expect.anything() });
 
     const mine = [
       { id: 'secret', name: 'Just mine', tracks: [song('a')] },

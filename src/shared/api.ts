@@ -58,6 +58,7 @@
  * server that works without the token until it expires.
  */
 
+import type { BuildChannel } from './build-info';
 import type { Playlist, SavedTrack, SharedPlaylist } from './playlists';
 
 export interface ApiError {
@@ -239,6 +240,15 @@ export interface MeResponse {
   deviceName: string;
   /** Whose device this is. Missing from a server from before it had users. */
   user?: NasUser;
+  /** Which build the server is. Missing from a server from before it said. */
+  server?: ServerBuild;
+}
+
+/** A NAS server's build, as it tells paired devices: its version, its channel and its commit. */
+export interface ServerBuild {
+  version: string;
+  channel: BuildChannel;
+  commit: string;
 }
 
 /** Someone who listens on this NAS: the owner, or family and friends the owner has added. */
