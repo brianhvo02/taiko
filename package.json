@@ -13,7 +13,8 @@
     "test:e2e": "playwright test",
     "server:build": "node server/build.mjs",
     "server:dev": "npm run server:build && node server/dev.mjs",
-    "server:deploy": "bash server/deploy/deploy.sh"
+    "server:deploy": "bash server/deploy/deploy.sh",
+    "release": "node scripts/release.ts"
   },
   "dependencies": {
     "@fontsource/shippori-mincho": "^5.3.0",
