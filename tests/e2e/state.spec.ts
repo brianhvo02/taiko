@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { toneFlac } from './fixtures.ts';
-import { clearSharedPlaylists, expectInTime, listen, mockCatalog, nasCommand, pair, pick, seekTo, shown } from './helpers.ts';
+import { clearSharedPlaylists, expectInTime, listen, mockCatalog, nasCommand, pair, pick, seedPlaylists, seekTo, shown } from './helpers.ts';
 
 test.beforeEach(() => clearSharedPlaylists());
 
@@ -113,6 +113,50 @@ test('keeps repeat, shuffle, the lyric lines shown and the volume between visits
   await expect(repeat(page)).toHaveAccessibleName('Repeat: this song');
   await expect(shuffle(page)).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByLabel('Volume', { exact: true })).toHaveValue('0.4');
+});
+
+test('a playlist linked to Apple Music says so and lists the songs the NAS lacks', async ({ page }) => {
+  const song = { id: 'TXVzaWMvbm8tc3VjaC5mbGFj', title: 'Closing Bell', artist: 'Midori Vale', album: 'Night Market', trackNumber: 2, discNumber: null, durationSeconds: 10 };
+  seedPlaylists([
+    { id: 'linked', name: 'From Apple', tracks: [song], apple: { id: 'p.test', rev: 1, missing: [{ title: 'Paper Lanterns', artist: 'The Made-Up Band' }, { title: 'Low Tide', artist: '' }], missingCount: 3 } },
+    { id: 'plain', name: 'Only here', tracks: [song] },
+    { id: 'held', name: 'Held up', tracks: [song], apple: { id: 'p.other', rev: 1, missing: [], missingCount: 0, problem: 'Apple Music could not be reached.' } },
+    { id: 'one', name: 'One short', tracks: [song], apple: { id: 'p.one', rev: 1, missing: [{ title: 'Gulls', artist: 'Tin Harbor' }], missingCount: 1 } },
+  ]);
+  await mockCatalog(page);
+  await pair(page, 'Link test');
+  await page.getByRole('button', { name: 'Open from NAS' }).click();
+  const panel = page.getByRole('complementary', { name: 'Songs' });
+  await panel.getByRole('tab', { name: 'Playlists' }).click();
+  const open = async (name: string) => {
+    await panel.getByRole('button', { name: `Playlist ${name}` }).click();
+    await expect(panel.locator('.album-name')).toHaveText(name);
+  };
+  const back = () => panel.getByRole('button', { name: 'All playlists' }).click();
+
+  await open('From Apple');
+  await expect(panel.getByText('Linked to Apple Music.')).toBeVisible();
+  const missing = panel.locator('details.missing');
+  await expect(missing.locator('summary')).toHaveText("3 songs aren't on the NAS");
+  await expect(missing.locator('li').first()).toBeHidden();
+  await missing.locator('summary').click();
+  await expect(missing.locator('li')).toHaveText(['Paper Lanterns, The Made-Up Band', 'Low Tide', 'and 1 more']);
+  await back();
+
+  await open('Only here');
+  await expect(panel.getByText('Linked to Apple Music.')).toHaveCount(0);
+  await expect(panel.locator('details.missing')).toHaveCount(0);
+  await back();
+
+  await open('Held up');
+  await expect(panel.getByText('Linked to Apple Music.')).toBeVisible();
+  await expect(panel.locator('.album-text .notice')).toHaveText('Apple Music could not be reached.');
+  await expect(panel.locator('details.missing')).toHaveCount(0);
+  await back();
+
+  await open('One short');
+  await expect(panel.locator('details.missing summary')).toHaveText("1 song isn't on the NAS");
+  await expect(panel.locator('.album-text .notice')).toHaveCount(0);
 });
 
 test('playlists: make one from a song, add to it, reorder, play through, and find it again after a reload', async ({ page }) => {

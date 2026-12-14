@@ -5,7 +5,7 @@ import { smallCover } from '../library/tracks';
 import type { Snapshot, SongsTab } from '../player/store';
 import { playlistKey, sharedKey, store } from '../player/store';
 import { transitionKey } from '../shared/playlists';
-import type { PlaylistAccess, Transition } from '../shared/playlists';
+import type { AppleLink, PlaylistAccess, Transition } from '../shared/playlists';
 import { TransitionDialog } from './TransitionDialog';
 import { canPickFolder, formatTime, pickFiles } from './format';
 import { ACCESS, AddToPlaylist, FOLDER, ForgetSongs, KeepButton, NOTE, QueueItems, playlistsKept, LIST, RowMenu, SongRow, hasLyrics, rowText } from './rows';
@@ -126,6 +126,30 @@ function joinSaid(transition: Transition | undefined): string {
   return transition.kind === 'fade' ? `fades ${transition.seconds} s` : transition.leave || transition.startAt ? 'cuts' : 'no fade';
 }
 
+/**
+ * What a playlist kept in step with an Apple Music playlist says about that: that it is linked, the songs of the
+ * Apple playlist that aren't on the NAS, and why the last sync didn't finish, if it didn't. The link is the work of
+ * a companion paired with the NAS; the player only shows it.
+ */
+function AppleLinkNote({ link }: { link: AppleLink }) {
+  const more = link.missingCount - link.missing.length;
+  return (
+    <>
+      <p className="whose">Linked to Apple Music.</p>
+      {link.problem && <p className="notice">{link.problem}</p>}
+      {link.missingCount > 0 && (
+        <details className="missing">
+          <summary>{link.missingCount === 1 ? "1 song isn't on the NAS" : `${link.missingCount} songs aren't on the NAS`}</summary>
+          <ul>
+            {link.missing.map((song, index) => <li key={index}>{song.artist ? `${song.title}, ${song.artist}` : song.title}</li>)}
+            {more > 0 && <li>and {more} more</li>}
+          </ul>
+        </details>
+      )}
+    </>
+  );
+}
+
 /** One playlist: its songs in order, to play, reorder and remove, and the playlist itself to rename or delete. */
 function PlaylistView({ snap, id, wanted, onChosen }: { snap: Snapshot; id: string; wanted: string; onChosen: () => void }) {
   const playlist = snap.playlists.find((candidate) => candidate.id === id);
@@ -150,6 +174,7 @@ function PlaylistView({ snap, id, wanted, onChosen }: { snap: Snapshot; id: stri
               <button className="plain-button" type="submit">Save</button>
             </form>
           )}
+          {playlist.apple && <AppleLinkNote link={playlist.apple} />}
           {deleting ? (
             <div className="actions" role="alert">
               <span>Delete this playlist? Its songs stay on the NAS.</span>

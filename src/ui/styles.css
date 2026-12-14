@@ -631,6 +631,12 @@ body.floating .part-name { padding-top: 0; }
 .whose { color: var(--quiet); }
 .whose strong { color: var(--hide); font-weight: 500; }
 .album-text .whose { font-size: var(--small); margin: .2rem 0 .6rem; }
+/* The songs of a linked Apple Music playlist that the NAS doesn't have. */
+.missing { margin: 0 0 .6rem; color: var(--quiet); font-size: var(--small); }
+.missing summary { cursor: pointer; }
+.missing summary:hover { color: var(--hide); }
+.missing ul { margin: .3rem 0 0; padding-left: 1.1rem; }
+.album-text .notice { font-size: var(--small); margin: 0 0 .6rem; }
 /* Who but its owner may use a playlist. */
 .access { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; margin-top: .75rem; color: var(--quiet); font-size: var(--small); }
 .access select { font-size: var(--small); }

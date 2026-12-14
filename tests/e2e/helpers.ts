@@ -1,7 +1,8 @@
-import { rmSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import type { Playlist } from '../../src/shared/playlists.ts';
 import { NAS, SWEEP_BASE, SWEEP_RATE, catalog } from './fixtures.ts';
 
 export interface PickedFile {
@@ -107,6 +108,12 @@ export function clearSharedPlaylists(): void {
   // What the test before marked and heard goes too.
   rmSync(`${NAS.data}/favourites.json`, { force: true });
   rmSync(`${NAS.data}/history`, { recursive: true, force: true });
+}
+
+/** Gives the test NAS's owner these playlists, as its store keeps them, before a device pairs and asks for them. */
+export function seedPlaylists(playlists: Playlist[]): void {
+  mkdirSync(NAS.data, { recursive: true });
+  writeFileSync(`${NAS.data}/playlists.json`, JSON.stringify({ format: 2, users: { owner: { version: 1, playlists } } }));
 }
 
 export async function pair(page: Page, deviceName = 'Test browser', user = ''): Promise<void> {
