@@ -60,7 +60,7 @@ async function start(basePath: string, options: { scan?: boolean; roots?: Librar
     library,
     tags,
     pairing,
-    playlists: new PlaylistStore(data),
+    playlists: new PlaylistStore(data, () => new Date(STAMP)),
     listening: new ListeningStore(data, () => clock),
     lyricLinks: options.links === false ? undefined : new LyricLinkStore(data),
     secret,
@@ -508,6 +508,10 @@ describe('the folder browser, with the library scan off', () => {
   });
 });
 
+/** When the test servers' playlist stores say every playlist changed, and a playlist as one of them keeps it. */
+const STAMP = '2026-12-14T03:00:00.000Z';
+const kept = <T extends object>(playlist: T): T & { changedAt: string } => ({ ...playlist, changedAt: STAMP });
+
 describe('users and their playlists', () => {
   const song = (name: string) => ({ id: name, title: name, artist: 'Midori Vale', album: '', trackNumber: null, discNumber: null, durationSeconds: 10 });
   /** Pairs a device for a user, as an invite made for them would. */
@@ -527,24 +531,26 @@ describe('users and their playlists', () => {
     const first = [{ id: 'p1', name: 'Evening', tracks: [song('a'), song('b')] }];
     const saved = await shared.call('PUT', 'playlists', { token: phone, body: { base: 0, playlists: first } });
     expect(saved.status).toBe(200);
-    expect(saved.json()).toEqual({ version: 1, playlists: first });
+    expect(saved.json()).toEqual({ version: 1, playlists: first.map(kept) });
+    // The NAS notes when each playlist last changed; the device didn't send that.
+    expect(saved.json<{ playlists: { changedAt?: string }[] }>().playlists[0].changedAt).toBe(STAMP);
     // The user's other device sees it, and what it sends from the version it saw is kept.
-    expect((await shared.call('GET', 'playlists', { token: tablet })).json()).toEqual({ version: 1, playlists: first });
+    expect((await shared.call('GET', 'playlists', { token: tablet })).json()).toEqual({ version: 1, playlists: first.map(kept) });
     const second = [...first, { id: 'p2', name: 'Morning', tracks: [] }];
-    expect((await shared.call('PUT', 'playlists', { token: tablet, body: { base: 1, playlists: second } })).json()).toEqual({ version: 2, playlists: second });
+    expect((await shared.call('PUT', 'playlists', { token: tablet, body: { base: 1, playlists: second } })).json()).toEqual({ version: 2, playlists: second.map(kept) });
 
     // The phone, still at version 1, is told to look again; nothing is changed.
     const late = await shared.call('PUT', 'playlists', { token: phone, body: { base: 1, playlists: [] } });
     expect(late.status).toBe(409);
     expect(late.json()).toEqual({ error: 'conflict' });
-    expect((await shared.call('GET', 'playlists', { token: phone })).json()).toEqual({ version: 2, playlists: second });
+    expect((await shared.call('GET', 'playlists', { token: phone })).json()).toEqual({ version: 2, playlists: second.map(kept) });
   });
 
   it('stores playlists only, and refuses what is not a set of them', async () => {
     const shared = await start('/api/');
     const token = await pair(shared);
     const extra = await shared.call('PUT', 'playlists', { token, body: { base: 0, playlists: [{ id: 'p1', name: 'Evening', owner: 'x', access: 'everyone', tracks: [{ ...song('a'), cover: 'http://elsewhere/' }] }] } });
-    expect(extra.json()).toEqual({ version: 1, playlists: [{ id: 'p1', name: 'Evening', tracks: [song('a')] }] });
+    expect(extra.json()).toEqual({ version: 1, playlists: [kept({ id: 'p1', name: 'Evening', tracks: [song('a')] })] });
     for (const body of [{ playlists: [] }, { base: -1, playlists: [] }, { base: 1, playlists: 'all' }, { base: 1, playlists: [{ id: 'p1' }] }, { base: 1, playlists: [{ id: 'p', name: 'n'.repeat(81), tracks: [] }] }]) {
       expect((await shared.call('PUT', 'playlists', { token, body })).status).toBe(400);
     }
@@ -573,14 +579,14 @@ describe('users and their playlists', () => {
     // What Aki is shown of the owner's: not the private one, and whose each is.
     const by = { id: 'owner', name: 'Owner' };
     expect((await home.call('GET', 'playlists/shared', { token: friend })).json()).toEqual({
-      playlists: [{ ...mine[1], owner: by }, { ...mine[2], owner: by }],
+      playlists: [kept({ ...mine[1], owner: by }), kept({ ...mine[2], owner: by })],
     });
     expect((await home.call('GET', 'playlists/shared', { token: owner })).json()).toEqual({ playlists: [] });
 
     // Aki may change the songs of the collaborative one, and of no other.
     const changed = await home.call('PUT', 'playlists/shared/owner/ours', { token: friend, body: { tracks: [song('c'), song('d')] } });
     expect(changed.status).toBe(200);
-    expect(changed.json()).toEqual({ ...mine[2], tracks: [song('c'), song('d')], owner: by });
+    expect(changed.json()).toEqual(kept({ ...mine[2], tracks: [song('c'), song('d')], owner: by }));
     expect((await home.call('PUT', 'playlists/shared/owner/open', { token: friend, body: { tracks: [] } })).json()).toEqual({ error: 'not-collaborative' });
     expect((await home.call('PUT', 'playlists/shared/owner/secret', { token: friend, body: { tracks: [] } })).status).toBe(404);
     expect((await home.call('PUT', 'playlists/shared/nobody/ours', { token: friend, body: { tracks: [] } })).status).toBe(404);
@@ -619,7 +625,7 @@ describe('users and their playlists', () => {
     expect(home.pairing.removeUser('owner')).toBeNull();
     expect((await home.call('GET', 'me', { token: friend })).status).toBe(401);
     const owner = await pair(home, 'Owner phone');
-    expect((await home.call('GET', 'playlists', { token: owner })).json()).toEqual({ version: 1, playlists: [{ id: 'a2', name: 'Shared', tracks: [song('a')], access: 'public' }] });
+    expect((await home.call('GET', 'playlists', { token: owner })).json()).toEqual({ version: 1, playlists: [kept({ id: 'a2', name: 'Shared', tracks: [song('a')], access: 'public' })] });
   });
 
   it('gives a store from before there were users to the owner', async () => {

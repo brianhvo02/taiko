@@ -7,6 +7,10 @@
  * `collaborative` lets them change its songs too. A collaborator's change raises the owner's version, so the
  * owner's devices take it up like any other change.
  *
+ * The store notes when each playlist last changed (`changedAt`): the time it first saw the playlist, or saw its name
+ * or its sequence of songs differ from what was kept. A device's own value for it is never used, so the time can be
+ * set beside another service's (the Apple Music sync asks which side was edited last).
+ *
  * The file is read on every request and written whole, like the pairing store. A file from before there were users
  * holds one set, which becomes the owner's.
  */
@@ -34,10 +38,19 @@ function toData(raw: unknown): PlaylistData {
   return { version, playlists: toPlaylists(data.playlists) };
 }
 
+const sameSongs = (a: Playlist, b: Playlist): boolean => a.tracks.length === b.tracks.length && a.tracks.every((track, index) => track.id === b.tracks[index].id);
+
+/** A playlist as it will be kept: with the time it last changed, which is `now` when it is new or differs from `stored` in name or songs. */
+function stamped(stored: Playlist | undefined, playlist: Playlist, now: string): Playlist {
+  const { changedAt: _sent, ...rest } = playlist;
+  if (!stored || stored.name !== playlist.name || !sameSongs(stored, playlist)) return { ...rest, changedAt: now };
+  return stored.changedAt ? { ...rest, changedAt: stored.changedAt } : rest;
+}
+
 export class PlaylistStore {
   private readonly file: string;
 
-  constructor(dataDir: string) {
+  constructor(dataDir: string, private readonly now: () => Date = () => new Date()) {
     this.file = path.join(dataDir, 'playlists.json');
   }
 
@@ -63,7 +76,9 @@ export class PlaylistStore {
     const file = this.read();
     const current = file.users[userId] ?? { version: 0, playlists: [] };
     if (current.version !== base) return null;
-    file.users[userId] = { version: current.version + 1, playlists };
+    const stored = new Map(current.playlists.map((playlist) => [playlist.id, playlist]));
+    const now = this.now().toISOString();
+    file.users[userId] = { version: current.version + 1, playlists: playlists.map((playlist) => stamped(stored.get(playlist.id), playlist, now)) };
     writeJsonAtomic(this.file, file);
     return file.users[userId];
   }
@@ -85,7 +100,7 @@ export class PlaylistStore {
     const playlist = data?.playlists.find((candidate) => candidate.id === playlistId);
     if (!data || !playlist || !playlist.access || playlist.access === 'private') return 'missing';
     if (playlist.access !== 'collaborative') return 'closed';
-    const changed = { ...playlist, tracks };
+    const changed = stamped(playlist, { ...playlist, tracks }, this.now().toISOString());
     file.users[ownerId] = { version: data.version + 1, playlists: data.playlists.map((candidate) => (candidate === playlist ? changed : candidate)) };
     writeJsonAtomic(this.file, file);
     return changed;
