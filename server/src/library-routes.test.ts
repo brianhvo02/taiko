@@ -5,7 +5,8 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { BrowseResponse, LibraryResponse, SearchResponse, TicketResponse } from '../../src/shared/api';
+import { MAX_LOOKUP_KEYS } from '../../src/shared/api';
+import type { BrowseResponse, LibraryResponse, LookupResponse, SearchResponse, TicketResponse } from '../../src/shared/api';
 import { MAX_SEARCH_CHARS, SCAN_REQUEST_GAP_MS, createApp } from './app';
 import { PlaylistStore } from './playlists';
 import type { AppDeps } from './app';
@@ -31,7 +32,7 @@ interface Running {
   base: string;
   token: string;
   pairing: PairingStore;
-  call: (method: string, route: string, token?: string) => Promise<Reply>;
+  call: (method: string, route: string, token?: string, body?: unknown) => Promise<Reply>;
 }
 
 /** A server on its own port over the two roots, with whatever library it is given. */
@@ -47,8 +48,10 @@ async function start(library: AppDeps['library'], tags?: TagCache): Promise<Runn
     config: { publicBase: base, basePath: '/api/', serverName: 'Test NAS', appOrigins: [], roots },
     library, tags, pairing, playlists: new PlaylistStore(data), secret: loadOrCreateSecret(data), now: () => clock,
   }));
-  const call: Running['call'] = (method, route, token) => new Promise((resolve, reject) => {
-    const req = request(route.startsWith('http') ? route : base + route, { method, headers: token ? { authorization: `Bearer ${token}` } : {} }, (res) => {
+  const call: Running['call'] = (method, route, token, body) => new Promise((resolve, reject) => {
+    const sent = body === undefined ? undefined : JSON.stringify(body);
+    const headers = { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(sent === undefined ? {} : { 'content-type': 'application/json' }) };
+    const req = request(route.startsWith('http') ? route : base + route, { method, headers }, (res) => {
       const chunks: Buffer[] = [];
       res.on('data', (chunk: Buffer) => chunks.push(chunk));
       res.on('end', () => {
@@ -57,7 +60,7 @@ async function start(library: AppDeps['library'], tags?: TagCache): Promise<Runn
       });
     });
     req.on('error', reject);
-    req.end();
+    req.end(sent);
   });
   return { base, pairing, call, token: pairing.redeem(pairing.createCode().code, 'Phone')!.token };
 }
@@ -71,15 +74,15 @@ beforeAll(async () => {
   dir = tempDir();
   music = path.join(dir, 'music');
   const common = ['ARTIST=Midori Vale', 'ALBUMARTIST=Midori Vale', 'ALBUM=Night Market', 'ALBUMSORT=Yoichi', 'DATE=2021-03-04'];
-  writeFile(path.join(market(), '01. Paper Lanterns.flac'), fakeFlac(['TITLE=Paper Lanterns', 'TITLESORT=Kami no Tourou', 'TRACKNUMBER=1', ...common], 2000));
+  writeFile(path.join(market(), '01. Paper Lanterns.flac'), fakeFlac(['TITLE=Paper Lanterns', 'TITLESORT=Kami no Tourou', 'TRACKNUMBER=1', 'APPLE_SONG_ID=101', ...common], 2000));
   writeFile(path.join(market(), '02. Closing Bell.flac'), fakeFlac(['TITLE=Closing Bell', 'TITLE_EN=Last Orders', 'TRACKNUMBER=2', ...common]));
   writeFile(path.join(market(), '01. Paper Lanterns.lrc'), '[00:01.00]lanterns');
   writeFile(path.join(market(), 'cover.jpg'), 'the picture of the night market');
   // A compilation: no album artist, and the songs' artists differ. It has no cover.
-  writeFile(path.join(music, 'Various', 'Harbor Lights', '01. Gulls.flac'), fakeFlac(['TITLE=Gulls', 'ARTIST=Tin Harbor', 'ALBUM=Harbor Lights', 'DATE=2019']));
+  writeFile(path.join(music, 'Various', 'Harbor Lights', '01. Gulls.flac'), fakeFlac(['TITLE=Gulls', 'ARTIST=Tin Harbor', 'ALBUM=Harbor Lights', 'DATE=2019', 'ISRC=JPAB12600002']));
   writeFile(path.join(music, 'Various', 'Harbor Lights', '02. Wake.flac'), fakeFlac(['TITLE=Wake', 'ARTIST=Anchor Line', 'ALBUM=Harbor Lights', 'DATE=2019']));
   // In the root that isn't scanned.
-  writeFile(path.join(dir, 'downloads', 'Rips', 'Unsorted Lanterns.flac'), fakeFlac(['TITLE=Unsorted Lanterns', 'ARTIST=Midori Vale', 'ALBUM=Rips'], 3000));
+  writeFile(path.join(dir, 'downloads', 'Rips', 'Unsorted Lanterns.flac'), fakeFlac(['TITLE=Unsorted Lanterns', 'ARTIST=Midori Vale', 'ALBUM=Rips', 'APPLE_SONG_ID=999'], 3000));
 
   // Whole-second times, so a test can put a file's time back exactly after changing it.
   const when = new Date('2026-02-03T04:05:06Z');
@@ -145,7 +148,7 @@ describe('GET library', () => {
   });
 
   it('says so while a scan is running', async () => {
-    const busy = await start({ enabled: true, scanning: true, scannedAt: null, albums: [], search: () => [], scan: () => false });
+    const busy = await start({ enabled: true, scanning: true, scannedAt: null, albums: [], search: () => [], lookup: () => [], scan: () => false });
     expect((await busy.call('GET', 'library', busy.token)).json()).toEqual({ serverName: 'Test NAS', enabled: true, scanning: true, scannedAt: null, albums: [] });
     expect((await busy.call('POST', 'library/scan', busy.token)).json()).toEqual({ started: false });
   });
@@ -155,17 +158,42 @@ describe('GET library', () => {
     const off = await start(offLibrary);
     expect((await off.call('GET', 'library', off.token)).json()).toEqual({ serverName: 'Test NAS', enabled: false, scanning: false, scannedAt: null, albums: [] });
     expect((await off.call('GET', 'library/search?q=lanterns', off.token)).json()).toEqual({ tracks: [] });
+    expect((await off.call('POST', 'library/lookup', off.token, { appleSongIds: ['101'] })).json()).toEqual({ tracks: [] });
     expect((await off.call('POST', 'library/scan', off.token)).json()).toEqual({ started: false });
     // The folders are all still there.
     expect((await off.call('GET', 'browse?path=Music', off.token)).status).toBe(200);
   });
 
+  it('looks songs up by Apple id or ISRC, each as browse lists it', async () => {
+    const lookup = async (body: unknown) => app.call('POST', 'library/lookup', app.token, body);
+    const byId = (await lookup({ appleSongIds: ['101'] })).json<LookupResponse>().tracks;
+    expect(byId.map((track) => track.title)).toEqual(['Paper Lanterns']);
+    expect(byId[0].lyrics).toEqual([{ index: 0, name: '01. Paper Lanterns.lrc', format: 'lrc' }]);
+    // Both keys at once, an ISRC written with hyphens, and a song in a root that isn't scanned.
+    const both = (await lookup({ appleSongIds: ['101', '999', '101'], isrcs: ['jp-ab1-26-00002'] })).json<LookupResponse>().tracks;
+    expect(both.map((track) => track.title)).toEqual(['Paper Lanterns', 'Gulls']);
+    expect((await lookup({})).json()).toEqual({ tracks: [] });
+    expect((await lookup({ appleSongIds: ['none'], isrcs: ['nonsense'] })).json()).toEqual({ tracks: [] });
+  });
+
+  it('refuses a lookup that is misshapen or asks for too much', async () => {
+    const many = Array.from({ length: MAX_LOOKUP_KEYS + 1 }, (_, i) => String(i));
+    for (const body of [{ appleSongIds: many }, { isrcs: many }, { appleSongIds: '101' }, { isrcs: [5] }, { appleSongIds: ['x'.repeat(65)] }]) {
+      const reply = await app.call('POST', 'library/lookup', app.token, body);
+      expect(reply.status).toBe(400);
+      expect(reply.json()).toEqual({ error: 'bad-request' });
+    }
+    expect((await app.call('POST', 'library/lookup', app.token, { appleSongIds: many.slice(1) })).status).toBe(200);
+    expect((await app.call('GET', 'library/lookup', app.token)).status).toBe(405);
+  });
+
   it('needs a token, and its routes are not mistaken for one another', async () => {
+    expect((await app.call('POST', 'library/lookup', undefined, {})).status).toBe(401);
     for (const [method, route] of [['GET', 'library'], ['GET', 'library/search?q=x'], ['POST', 'library/scan']]) {
       expect((await app.call(method, route)).status).toBe(401);
       expect((await app.call(method, route, 'x'.repeat(43))).status).toBe(401);
     }
-    for (const route of ['library/', 'library/nope', 'library/search/x', 'library/scan/now', 'library/search/', 'librarysearch', 'tracks/library/scan', 'library/scan/ticket']) {
+    for (const route of ['library/', 'library/nope', 'library/search/x', 'library/lookup/x', 'library/scan/now', 'library/search/', 'librarysearch', 'tracks/library/scan', 'library/scan/ticket']) {
       const reply = await app.call('GET', route, app.token);
       expect(reply.status).toBe(404);
       expect(reply.json()).toEqual({ error: 'not-found' });
@@ -188,7 +216,7 @@ describe('the roots outside the library', () => {
     const ticket = (await app.call('POST', `tracks/${folder.tracks[0].id}/ticket`, app.token)).json<TicketResponse>();
     const audio = await app.call('GET', ticket.url);
     expect(audio.status).toBe(200);
-    expect(audio.body.equals(fakeFlac(['TITLE=Unsorted Lanterns', 'ARTIST=Midori Vale', 'ALBUM=Rips'], 3000))).toBe(true);
+    expect(audio.body.equals(fakeFlac(['TITLE=Unsorted Lanterns', 'ARTIST=Midori Vale', 'ALBUM=Rips', 'APPLE_SONG_ID=999'], 3000))).toBe(true);
     // But its songs are not in the search.
     expect((await app.call('GET', 'library/search?q=unsorted', app.token)).json()).toEqual({ tracks: [] });
   });

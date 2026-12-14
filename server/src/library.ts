@@ -8,6 +8,7 @@
  */
 import { realpath, stat } from 'node:fs/promises';
 import type { LyricsFormat, NasAlbum, NasTrack } from '../../src/shared/api';
+import { toIsrc } from '../../src/shared/tags';
 import type { Tags } from '../../src/shared/tags';
 import type { LibraryRoot } from './config';
 import { findCover } from './cover';
@@ -235,6 +236,14 @@ export class Library {
       }
     }
     return [...inTitle, ...elsewhere].slice(0, SEARCH_LIMIT);
+  }
+
+  /** The songs that carry one of these Apple song ids or one of these ISRCs, in library order, each once. */
+  lookup(appleSongIds: readonly string[], isrcs: readonly string[]): NasTrack[] {
+    const ids = new Set(appleSongIds);
+    const codes = new Set(isrcs.map(toIsrc));
+    if (!ids.size && !codes.size) return [];
+    return this.tracks.filter((track) => (track.appleSongId !== undefined && ids.has(track.appleSongId)) || (track.isrc !== undefined && codes.has(track.isrc)));
   }
 
   private async scanAll(): Promise<void> {

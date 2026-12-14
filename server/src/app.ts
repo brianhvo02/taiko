@@ -2,10 +2,10 @@
 import { readFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type {
-  ApiError, BrowseResponse, HealthResponse, LibraryResponse, MeResponse, PairResponse, ScanResponse, SearchResponse,
+  ApiError, BrowseResponse, HealthResponse, LibraryResponse, LookupResponse, MeResponse, PairResponse, ScanResponse, SearchResponse,
   FavouritesResponse, HistoryResponse, InviteResponse, MovedResponse, NasTrack, NasUser, PlayCountsResponse, PlaybackState, RemoteCommand, PlaylistsResponse, SharedPlaylistsResponse, TicketRequest, TicketResponse,
 } from '../../src/shared/api';
-import { MAX_MOVED_IDS, MAX_SHARED_QUEUE } from '../../src/shared/api';
+import { MAX_LOOKUP_KEYS, MAX_MOVED_IDS, MAX_SHARED_QUEUE } from '../../src/shared/api';
 import { acceptPlaylists, acceptTracks, toSavedTrack } from '../../src/shared/playlists';
 import type { SharedPlaylist } from '../../src/shared/playlists';
 import { MAX_DEVICE_NAME_LENGTH, RateLimiter, TICKET_LIFETIME_SECONDS, signTicket, verifyTicket } from './auth';
@@ -31,6 +31,9 @@ export const MAX_JSON_BODY_BYTES = 16 * 1024;
 /** The playlists arrive whole, so their body may be far larger than any other. */
 export const MAX_PLAYLISTS_BODY_BYTES = 8 * 1024 * 1024;
 export const MAX_MOVED_BODY_BYTES = 4 * 1024 * 1024;
+export const MAX_LOOKUP_BODY_BYTES = 1024 * 1024;
+/** The most characters in one Apple song id or ISRC asked for. */
+export const MAX_LOOKUP_KEY_CHARS = 64;
 /** What a device says it is playing may carry its queue. */
 export const MAX_STATE_BODY_BYTES = 2 * 1024 * 1024;
 export { DEFAULT_PAIR_ATTEMPTS as PAIR_ATTEMPTS } from './config';
@@ -45,7 +48,7 @@ export const MAX_SEARCH_CHARS = 200;
 export interface AppDeps {
   config: Pick<Config, 'publicBase' | 'basePath' | 'serverName' | 'appOrigins' | 'roots'> & Partial<Pick<Config, 'pairAttempts' | 'lanBase'>>;
   /** The albums and songs of the scanned roots; off and empty when `LIBRARY_SCAN` names none. */
-  library: Pick<Library, 'enabled' | 'scanning' | 'scannedAt' | 'albums' | 'search' | 'scan'>;
+  library: Pick<Library, 'enabled' | 'scanning' | 'scannedAt' | 'albums' | 'search' | 'lookup' | 'scan'>;
   /** The cache the library scan reads tags through, so the browser shares it. Left out: one of the app's own. */
   tags?: TagCache;
   pairing: PairingStore;
@@ -348,6 +351,19 @@ export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResp
         scannedAt: library.scannedAt,
         albums: library.albums.map(({ hasCover, ...album }) => ({ ...album, cover: hasCover ? `${coverUrl(album.path)}&size=small` : null })),
       } satisfies LibraryResponse);
+      return;
+    }
+
+    if (parts.length === 2 && parts[0] === 'library' && parts[1] === 'lookup') {
+      allow(req, 'POST');
+      requireDevice(req);
+      const body = await readJsonBody(req, false, MAX_LOOKUP_BODY_BYTES);
+      const keys = (value: unknown): string[] => {
+        if (value === undefined) return [];
+        if (!Array.isArray(value) || value.length > MAX_LOOKUP_KEYS || !value.every((key) => typeof key === 'string' && key.length <= MAX_LOOKUP_KEY_CHARS)) throw new HttpError(400, 'bad-request');
+        return value as string[];
+      };
+      sendJson(req, res, 200, { tracks: await withLinks(library.lookup(keys(body.appleSongIds), keys(body.isrcs))) } satisfies LookupResponse);
       return;
     }
 

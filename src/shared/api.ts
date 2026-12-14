@@ -16,6 +16,7 @@
  *   GET    cover?path=&exp=&sig=       -> a folder's cover picture, at the address `browse` gave for it
  *   GET    library             paired  -> LibraryResponse       (the albums in the scanned roots; see LIBRARY_SCAN)
  *   GET    library/search?q=   paired  -> SearchResponse        (songs in the scanned roots matching every word of q)
+ *   POST   library/lookup      paired  LookupRequest -> LookupResponse  (songs in the scanned roots by Apple song id or ISRC)
  *   POST   library/scan        paired  -> ScanResponse          (starts a rescan now, unless one is running)
  *   POST   invite              paired  -> InviteResponse        (a code for another device of the same user)
  *   GET    playlists           paired  -> PlaylistsResponse     (the user's own playlists, shared by their devices)
@@ -411,6 +412,23 @@ export interface LibraryResponse {
 
 /** Songs found by `library/search`, best matches first, at most 50. Each is as `browse` would list it. */
 export interface SearchResponse {
+  tracks: NasTrack[];
+}
+
+/** At most this many Apple song ids, and this many ISRCs, in one lookup. */
+export const MAX_LOOKUP_KEYS = 5000;
+
+/** Asks which songs carry any of these Apple Music song ids (APPLE_SONG_ID) or ISRCs (hyphens and case don't matter). */
+export interface LookupRequest {
+  appleSongIds?: string[];
+  isrcs?: string[];
+}
+
+/**
+ * Every scanned song with one of the ids or ISRCs asked for, in the library's order, each once and as `browse`
+ * would list it. The asker sorts out which song answers which key: several songs can share an ISRC.
+ */
+export interface LookupResponse {
   tracks: NasTrack[];
 }
 

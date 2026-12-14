@@ -219,6 +219,19 @@ describe('Library', () => {
     expect(lib.tracks[0]).toMatchObject({ title: 'Gulls', appleSongId: '101', isrc: 'JPAB12600001' });
   });
 
+  it('looks songs up by Apple id or ISRC, in library order, each once', async () => {
+    writeFile(path.join(root, 'a', '1.flac'), fakeFlac(['TITLE=A', 'ALBUM=One', 'APPLE_SONG_ID=101']));
+    writeFile(path.join(root, 'a', '2.flac'), fakeFlac(['TITLE=B', 'ALBUM=One', 'ISRC=JPAB12600002']));
+    writeFile(path.join(root, 'a', '3.flac'), fakeFlac(['TITLE=C', 'ALBUM=One', 'APPLE_SONG_ID=103', 'ISRC=JPAB12600003']));
+    writeFile(path.join(root, 'b', '1.flac'), fakeFlac(['TITLE=C again', 'ALBUM=Two', 'ISRC=JPAB12600003']));
+    writeFile(path.join(root, 'b', '2.flac'), fakeFlac(['TITLE=D', 'ALBUM=Two', 'APPLE_SONG_ID=104']));
+    const lib = await scanned();
+    expect(lib.lookup(['101', '103', '103'], ['JPAB12600003', 'jp-ab1-26-00002']).map((track) => track.title)).toEqual(['A', 'B', 'C', 'C again']);
+    expect(lib.lookup([], [])).toEqual([]);
+    expect(lib.lookup(['nope'], ['nonsense'])).toEqual([]);
+    expect(library().lookup(['101'], [])).toEqual([]);
+  });
+
   it('skips dot-folders, stops 8 folders down, and never follows a link out of the root', async () => {
     writeFile(path.join(root, '.trash', 'Hidden.flac'), fakeFlac(['ALBUM=Hidden']));
     writeFile(path.join(root, '@eaDir', 'Thumb.flac'), fakeFlac(['ALBUM=Thumb']));
