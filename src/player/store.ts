@@ -1418,12 +1418,15 @@ class PlayerStore {
         const edits = this.playlistEdits;
         const merged = reconcile(this.snapshot.playlists, remote.playlists, loadPlaylistSync(pairing.base));
         let version = remote.version;
+        // What the NAS keeps can differ from what was sent: it notes when a playlist changed, and guards a linked one.
+        let kept = merged.playlists;
         if (merged.push) {
           const sent = await sendPlaylists(pairing, { base: remote.version, playlists: merged.playlists });
           if (this.snapshot.pairing !== pairing) return;
           // Another device changed them in between: look again.
           if (!sent) continue;
           version = sent.version;
+          kept = sent.playlists;
         }
         // A change made here while this was under way stays noted, and goes round again.
         if (edits !== this.playlistEdits) {
@@ -1431,9 +1434,9 @@ class PlayerStore {
           continue;
         }
         savePlaylistSync(pairing.base, { version, dirty: [], deleted: [] });
-        savePlaylists(pairing.base, merged.playlists);
+        savePlaylists(pairing.base, kept);
         const open = this.snapshot.openPlaylist;
-        this.set({ playlists: merged.playlists, playlistsShared: true, ...(open && !merged.playlists.some((playlist) => playlist.id === open) ? { openPlaylist: null } : {}) });
+        this.set({ playlists: kept, playlistsShared: true, ...(open && !kept.some((playlist) => playlist.id === open) ? { openPlaylist: null } : {}) });
         return;
       }
     } catch {

@@ -159,6 +159,22 @@ test('a playlist linked to Apple Music says so and lists the songs the NAS lacks
   await expect(panel.locator('.album-text .notice')).toHaveCount(0);
 });
 
+test('after sending its playlists, a device keeps them as the NAS kept them', async ({ page }) => {
+  await mockCatalog(page);
+  await pair(page, 'Kept test');
+  await page.getByRole('button', { name: 'Open from NAS' }).click();
+  const panel = page.getByRole('complementary', { name: 'Songs' });
+  await panel.locator('.song.folder').first().click();
+  await panel.locator('.song.folder', { hasText: 'Midori Vale' }).click();
+  await panel.locator('.song.folder', { hasText: 'Night Market' }).click();
+  await panel.getByRole('button', { name: 'More for Paper Lanterns' }).click();
+  await panel.getByLabel('Name for a new playlist').fill('Stamped');
+  await panel.getByRole('button', { name: 'Create', exact: true }).click();
+  // The NAS notes when the playlist changed; the device has that once its change has gone up.
+  const stamp = () => page.evaluate(() => (window as unknown as { taikoStore: { getSnapshot(): { playlists: { name: string; changedAt?: string }[] } } }).taikoStore.getSnapshot().playlists.find((playlist) => playlist.name === 'Stamped')?.changedAt ?? '');
+  await expect.poll(stamp).toMatch(/^20\d\d-/);
+});
+
 test('playlists: make one from a song, add to it, reorder, play through, and find it again after a reload', async ({ page }) => {
   await mockCatalog(page);
   await pair(page, 'Playlist test');

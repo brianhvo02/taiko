@@ -108,6 +108,9 @@ interface Playlist {
   - a copy without the link, or at a lower `rev`, is brought together with the stored one by `withStaleCopy`;
   - a copy at a higher `rev` is the companion's own write and is taken whole. The companion ends a link by sending `apple.ended: true` at a higher `rev`; the playlist is then kept without a link.
   So Ringobushi must raise `rev` on every write, and until an out-of-date player updates, its removals and reorders of a linked playlist don't stick.
+- **The link is the NAS's to say.** A copy with some other link (`apple.id` differs) is stale whatever its `rev`. In the player, a changed copy takes the link of the NAS's copy, or none, so a device can't bring back a link that was ended or start one. For this to hold, Ringobushi never lets `rev` go down for a Taiko playlist, including when it links the playlist again.
+- Known and accepted for now: a stale copy's songs are added back even when the sync had removed one of them since (the NAS can't tell an add from a song the device simply still has). The sync then sees it as added in Taiko and returns it to the Apple playlist. Ringobushi can prevent this in phase 2 by remembering what it removed.
+- The player keeps the playlists as the NAS answered them after a push (`PlayerStore.syncPlaylists`), since the NAS may keep something other than what was sent.
 - Not covered: a collaborator's change to a linked playlist that is also collaborative (`PUT playlists/shared/:owner/:id` replaces the songs whole and carries no `rev`). To settle before phase 3.
 - An open tab of an older player build drops fields it doesn't know when it sends a playlist. Ringobushi keeps its own record of the links and writes `apple` again at the next sync, so a dropped label comes back.
 

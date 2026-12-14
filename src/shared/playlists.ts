@@ -204,6 +204,8 @@ export function acceptTracks(value: unknown): SavedTrack[] | null {
   return tracks;
 }
 
+const unlinked = ({ apple: _apple, ...playlist }: Playlist): Playlist => playlist;
+
 /** What a device remembers about sharing its playlists with a NAS. */
 export interface PlaylistSync {
   /** The version of the NAS's playlists this device last agreed with; null before the first time. */
@@ -222,8 +224,10 @@ export const NEVER_SYNCED: PlaylistSync = { version: null, dirty: [], deleted: [
  * that the NAS doesn't have is added, so nothing made before sharing began is lost. `push` says whether the
  * result differs from the NAS's and should be sent to it.
  *
- * One exception: a playlist linked to Apple Music that a sync wrote since this device last agreed (the two copies'
- * `apple.rev` differ) isn't replaced by the copy changed here; the two are brought together by `withStaleCopy`.
+ * The link to Apple Music is the NAS's to say, never a device's: a copy changed here carries the link the NAS's
+ * copy has, or none, and a playlist only this device has goes up without one. And a linked playlist isn't replaced
+ * by a copy changed here unless that copy saw the same link at the same revision; otherwise a sync wrote the
+ * playlist since this device last agreed, and the two are brought together by `withStaleCopy`.
  */
 export function reconcile(local: Playlist[], remote: Playlist[], sync: PlaylistSync): { playlists: Playlist[]; push: boolean } {
   const mine = new Map(local.map((playlist) => [playlist.id, playlist]));
@@ -237,12 +241,14 @@ export function reconcile(local: Playlist[], remote: Playlist[], sync: PlaylistS
     if (deleted.has(playlist.id)) { push = true; continue; }
     const changed = dirty.has(playlist.id) ? mine.get(playlist.id) : undefined;
     if (changed) push = true;
-    const synced = changed?.apple && playlist.apple && changed.apple.rev !== playlist.apple.rev;
-    playlists.push(changed ? (synced ? withStaleCopy(playlist, changed) : changed) : playlist);
+    if (!changed) playlists.push(playlist);
+    else if (!playlist.apple) playlists.push(unlinked(changed));
+    else if (changed.apple?.id === playlist.apple.id && changed.apple.rev === playlist.apple.rev) playlists.push({ ...changed, apple: playlist.apple });
+    else playlists.push(withStaleCopy(playlist, changed));
   }
   for (const playlist of local) {
     if (theirs.has(playlist.id) || !(first || dirty.has(playlist.id))) continue;
-    playlists.push(playlist);
+    playlists.push(unlinked(playlist));
     push = true;
   }
   return { playlists, push };

@@ -12,7 +12,7 @@
  * set beside another service's (the Apple Music sync asks which side was edited last).
  *
  * A playlist linked to Apple Music (`apple`) is guarded here, whatever player sent the change: only a copy that
- * carries the link at the stored revision replaces the stored one whole. A copy without the link (an older player
+ * carries the same link at the stored revision replaces the stored one whole. A copy without the link (an older player
  * drops it) or at a lower revision was made before the last sync wrote the playlist, and is brought together with
  * the stored one by `withStaleCopy`. A higher revision is the companion's own write: it is taken whole, and ends
  * the link when it says `ended`. Devices never change the link itself.
@@ -59,8 +59,10 @@ function guarded(stored: Playlist | undefined, sent: Playlist): Playlist {
   const has = stored?.apple;
   // No link to guard: the link sent, if it is a live one, begins here.
   if (!has) return apple && !apple.ended ? sent : unlinked;
-  if (apple && apple.rev > has.rev) return apple.ended ? unlinked : sent;
-  if (apple && apple.rev === has.rev) return { ...unlinked, apple: has };
+  // A copy that carries some other link, whatever its revision, never saw this one.
+  const same = apple?.id === has.id ? apple : undefined;
+  if (same && same.rev > has.rev) return same.ended ? unlinked : sent;
+  if (same && same.rev === has.rev) return { ...unlinked, apple: has };
   return withStaleCopy(stored, sent);
 }
 

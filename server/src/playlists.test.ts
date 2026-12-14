@@ -118,6 +118,15 @@ describe('a playlist linked to Apple Music', () => {
     expect(ids(send(list('a', 'c'))[0])).toEqual(['c']);
   });
 
+  it('takes a copy linked to some other Apple playlist for one that has not seen this link, whatever its revision', () => {
+    const other = (rev: number, ...songs: string[]): Playlist => ({ ...list('a', ...songs), apple: { ...link(rev), id: 'p.other' } });
+    for (const rev of [4, 9]) {
+      const [kept] = send(other(rev, 'c'));
+      expect(ids(kept)).toEqual(['a', 'b', 'c']);
+      expect(kept.apple).toEqual(link(4));
+    }
+  });
+
   it('lets a device delete it', () => {
     expect(send()).toEqual([]);
   });

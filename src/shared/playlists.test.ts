@@ -145,10 +145,26 @@ describe('a stale copy of a linked playlist', () => {
     expect(merged.playlists).toEqual([{ ...linked(4, 'a', 'b', 'c', 'x'), name: 'From Apple', changedAt: nas.changedAt }]);
   });
 
-  it('replaces the NAS\'s copy whole, as ever, when no sync came between or either copy is not linked', () => {
+  it('replaces the NAS\'s copy whole when no sync came between, with the link as the NAS has it', () => {
     expect(reconcile([linked(4, 'c', 'a')], [nas], dirty).playlists).toEqual([linked(4, 'c', 'a')]);
-    expect(reconcile([list('a', 'c', 'a')], [nas], dirty).playlists).toEqual([list('a', 'c', 'a')]);
-    expect(reconcile([linked(3, 'c')], [list('a', 'a', 'b')], dirty).playlists).toEqual([linked(3, 'c')]);
+    const forged = { ...linked(4, 'c', 'a'), apple: { id: 'p.abc', rev: 4, missing: [], missingCount: 7 } };
+    expect(reconcile([forged], [nas], dirty).playlists).toEqual([linked(4, 'c', 'a')]);
+  });
+
+  it('is brought together with the NAS\'s copy when the link is new to the device, or is another link at the same revision', () => {
+    // The playlist was linked while this device was changing its plain copy.
+    expect(reconcile([list('a', 'c', 'x')], [nas], dirty).playlists).toEqual([{ ...linked(4, 'a', 'b', 'c', 'x'), name: 'From Apple', changedAt: nas.changedAt }]);
+    // Unlinked and linked again to another Apple playlist, whose count happens to match.
+    const other = { ...linked(4, 'c', 'x'), apple: { id: 'p.other', rev: 4, missing: [], missingCount: 0 } };
+    expect(reconcile([other], [nas], dirty).playlists).toEqual([{ ...linked(4, 'a', 'b', 'c', 'x'), name: 'From Apple', changedAt: nas.changedAt }]);
+  });
+
+  it('never brings back a link the NAS no longer has', () => {
+    // The link was ended since: the device's changed copy replaces the plain playlist, as a plain playlist.
+    expect(reconcile([linked(3, 'c')], [list('a', 'a', 'b')], dirty).playlists).toEqual([list('a', 'c')]);
+    // The playlist is gone from the NAS, and comes back from a device that changed it: without its link.
+    expect(reconcile([linked(3, 'c')], [], dirty)).toEqual({ playlists: [list('a', 'c')], push: true });
+    expect(reconcile([linked(3, 'c')], [], NEVER_SYNCED).playlists).toEqual([list('a', 'c')]);
   });
 
   it('stays deleted when the device deleted it', () => {
