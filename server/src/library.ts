@@ -28,7 +28,7 @@ export function lyricsList(lyrics: FolderEntry[]): NasTrack['lyrics'] {
 /** The other forms of a song's names that its tags carry, leaving out the ones it doesn't have. */
 export function otherNames(tags: Tags): Partial<Tags> {
   const out: Partial<Tags> = {};
-  for (const key of ['titleRoman', 'artistRoman', 'albumRoman', 'titleEnglish', 'artistEnglish', 'albumEnglish', 'appleSongId', 'albumArtist', 'albumArtistRoman', 'date'] as const) {
+  for (const key of ['titleRoman', 'artistRoman', 'albumRoman', 'titleEnglish', 'artistEnglish', 'albumEnglish', 'appleSongId', 'isrc', 'albumArtist', 'albumArtistRoman', 'date'] as const) {
     if (tags[key]) out[key] = tags[key];
   }
   if (tags.sampleRate) out.sampleRate = tags.sampleRate;

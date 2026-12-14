@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NEVER_SYNCED, acceptPlaylists, noteChanges, reconcile, withoutLostTransitions } from './playlists';
+import { NEVER_SYNCED, acceptPlaylists, noteChanges, reconcile, toSavedTrack, withoutLostTransitions } from './playlists';
 import type { Playlist } from './playlists';
 
 const song = (id: string) => ({ id, title: id, artist: '', album: '', trackNumber: null, discNumber: null, durationSeconds: null });
@@ -62,6 +62,12 @@ describe('transitions', () => {
     const playlist = { ...list('a', 'x', 'y'), transitions: { 'x>y': fade, 'y>z': fade } };
     expect(withoutLostTransitions(playlist).transitions).toEqual({ 'x>y': fade });
     expect(withoutLostTransitions({ ...list('a', 'x'), transitions: { 'x>y': fade } })).not.toHaveProperty('transitions');
+  });
+});
+
+describe('toSavedTrack', () => {
+  it('keeps a song\'s Apple id and ISRC', () => {
+    expect(toSavedTrack({ ...song('x'), appleSongId: '101', isrc: 'JPAB12600001', lyrics: [] })).toEqual({ ...song('x'), appleSongId: '101', isrc: 'JPAB12600001' });
   });
 });
 

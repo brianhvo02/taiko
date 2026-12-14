@@ -99,7 +99,7 @@ export function toSavedTrack(value: unknown): SavedTrack | null {
     discNumber: count(value.discNumber),
     durationSeconds: count(value.durationSeconds),
   };
-  for (const key of ['titleRoman', 'artistRoman', 'albumRoman', 'titleEnglish', 'artistEnglish', 'albumEnglish', 'appleSongId', 'albumArtist', 'albumArtistRoman', 'date'] as const) {
+  for (const key of ['titleRoman', 'artistRoman', 'albumRoman', 'titleEnglish', 'artistEnglish', 'albumEnglish', 'appleSongId', 'isrc', 'albumArtist', 'albumArtistRoman', 'date'] as const) {
     if (typeof value[key] === 'string' && value[key]) track[key] = value[key] as string;
   }
   return track;

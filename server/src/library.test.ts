@@ -213,6 +213,12 @@ describe('Library', () => {
     expect(lib.albums[2]).toMatchObject({ artist: '凧', artistRoman: 'Tako' });
   });
 
+  it('lists a song\'s Apple id and ISRC', async () => {
+    writeFile(path.join(root, 'a', '1.flac'), fakeFlac(['TITLE=Gulls', 'ALBUM=Low Tide', 'APPLE_SONG_ID=101', 'ISRC=JP-AB1-26-00001']));
+    const lib = await scanned();
+    expect(lib.tracks[0]).toMatchObject({ title: 'Gulls', appleSongId: '101', isrc: 'JPAB12600001' });
+  });
+
   it('skips dot-folders, stops 8 folders down, and never follows a link out of the root', async () => {
     writeFile(path.join(root, '.trash', 'Hidden.flac'), fakeFlac(['ALBUM=Hidden']));
     writeFile(path.join(root, '@eaDir', 'Thumb.flac'), fakeFlac(['ALBUM=Thumb']));

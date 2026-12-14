@@ -56,6 +56,17 @@ describe('readTags', () => {
     expect(readTags(tag)).toMatchObject({ title: '灯籠', artist: 'Midori Vale', trackNumber: 7 });
   });
 
+  it('reads the ISRC without its hyphens, in capitals, from FLAC and ID3, and leaves nonsense out', () => {
+    expect(readTags(flac(['TITLE=Paper Lanterns', 'ISRC=jp-ab1-26-00001'])).isrc).toBe('JPAB12600001');
+    const frame = (id: string, body: number[]) => bytes(id, [0, 0, 0, body.length, 0, 0], body);
+    const frames = frame('TSRC', [0x00, ...new TextEncoder().encode('JPAB12600001')]);
+    expect(readTags(bytes('ID3', [3, 0, 0, 0, 0, 0, frames.length], frames)).isrc).toBe('JPAB12600001');
+    expect(readTags(flac(['ISRC=unknown']))).not.toHaveProperty('isrc');
+    expect(readTags(flac(['ISRC=']))).not.toHaveProperty('isrc');
+    // A second, valid tag is still read when the first was nonsense.
+    expect(readTags(flac(['ISRC=unknown', 'ISRC=JPAB12600001'])).isrc).toBe('JPAB12600001');
+  });
+
   it('gives empty tags for an unknown or cut-short file', () => {
     const none = { title: '', artist: '', album: '', trackNumber: null, discNumber: null, durationSeconds: null };
     expect(readTags(bytes('OggS', [0, 0, 0]))).toEqual(none);

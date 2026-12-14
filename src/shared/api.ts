@@ -325,6 +325,8 @@ export interface NasTrack {
   artistEnglish?: string;
   albumEnglish?: string;
   appleSongId?: string;
+  /** The recording's ISRC (the ISRC tag), in capitals and without hyphens: what the same recording carries on every release. */
+  isrc?: string;
   /** The album's artist (ALBUMARTIST), its reading (ALBUMARTISTSORT), and the release date as tagged (DATE). */
   albumArtist?: string;
   albumArtistRoman?: string;

@@ -37,6 +37,8 @@ export interface Tags {
   artistEnglish?: string;
   albumEnglish?: string;
   appleSongId?: string;
+  /** The recording's ISRC (the ISRC tag, TSRC in ID3): twelve characters, in capitals, without hyphens. */
+  isrc?: string;
   /** The album's artist (ALBUMARTIST), its reading (ALBUMARTISTSORT), and the release date as tagged (DATE). */
   albumArtist?: string;
   albumArtistRoman?: string;
@@ -48,7 +50,7 @@ export const TAG_HEAD_BYTES = 256 * 1024;
 
 type Field = 'title' | 'artist' | 'album' | 'trackNumber' | 'discNumber'
   | 'titleRoman' | 'artistRoman' | 'albumRoman' | 'titleEnglish' | 'artistEnglish' | 'albumEnglish' | 'appleSongId'
-  | 'albumArtist' | 'albumArtistRoman' | 'date';
+  | 'albumArtist' | 'albumArtistRoman' | 'date' | 'isrc';
 
 const VORBIS_FIELDS: Record<string, Field> = {
   TITLE: 'title',
@@ -63,6 +65,7 @@ const VORBIS_FIELDS: Record<string, Field> = {
   ARTIST_EN: 'artistEnglish',
   ALBUM_EN: 'albumEnglish',
   APPLE_SONG_ID: 'appleSongId',
+  ISRC: 'isrc',
   ALBUMARTIST: 'albumArtist',
   ALBUMARTISTSORT: 'albumArtistRoman',
   DATE: 'date',
@@ -80,6 +83,7 @@ const ID3_FIELDS: Record<string, Field> = {
   TT2: 'title', TP1: 'artist', TAL: 'album', TRK: 'trackNumber', TPA: 'discNumber',
   TSOT: 'titleRoman', TSOP: 'artistRoman', TSOA: 'albumRoman',
   TPE2: 'albumArtist', TSO2: 'albumArtistRoman', TDRC: 'date', TYER: 'date',
+  TSRC: 'isrc',
 };
 
 /** iTunes items in an MP4 file. Names agreed for FLAC (TITLE_EN and the rest) are read from free-form items too. */
@@ -105,12 +109,21 @@ function be32(bytes: Uint8Array, at: number): number {
 }
 
 /** Keeps the first value seen for a field. Numbers read "3" and "3/12" alike. */
+/** An ISRC as it is kept and compared: in capitals, without hyphens. Null when the text isn't one. */
+export function toIsrc(text: string): string | null {
+  const isrc = text.trim().toUpperCase().replace(/-/g, '');
+  return /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(isrc) ? isrc : null;
+}
+
 function set(tags: Tags, field: Field, value: string): void {
   const text = value.trim();
   if (!text) return;
   if (field === 'trackNumber' || field === 'discNumber') {
     const n = parseInt(text, 10);
     if (tags[field] === null && Number.isFinite(n) && n > 0) tags[field] = n;
+  } else if (field === 'isrc') {
+    const isrc = toIsrc(text);
+    if (isrc && !tags.isrc) tags.isrc = isrc;
   } else if (!tags[field]) {
     tags[field] = text;
   }
