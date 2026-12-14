@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { defaultDeviceName, normalizeBase } from '../nas/client';
 import type { Snapshot } from '../player/store';
 import { store } from '../player/store';
+import { BuildLine } from './BuildLine';
 import { Library } from './Library';
 import { canPickFolder, pickFiles } from './format';
 
@@ -109,7 +110,7 @@ function NasWay({ snap, onShowSongs }: { snap: Snapshot; onShowSongs: () => void
     return (
       <section className="way nas">
         <h2>Music on your NAS</h2>
-        <p>Paired with {snap.pairing.serverName} as {snap.pairing.deviceName}.</p>
+        <p>Paired with {snap.pairing.serverName} as {snap.pairing.deviceName}.{snap.pairing.server && ` It runs Taiko server ${snap.pairing.server.version}${snap.pairing.server.channel === 'stable' ? '' : ` ${snap.pairing.server.channel}`}.`}</p>
         {snap.user && <p className="whose">You are listening as <strong>{snap.user.name}</strong>. Your playlists follow you to every device you add.</p>}
         <div className="actions">
           <button className="plain-button primary-button" type="button" onClick={onShowSongs}>Open from NAS</button>
@@ -157,6 +158,7 @@ export function StartScreen({ snap, stocked, quietNotice, onShowSongs }: { snap:
       {!stocked && <p className="lede">Taiko plays your music and fills in each word of the lyrics as it is sung.</p>}
       {stocked && <Library snap={snap} />}
       {front && <Ways snap={snap} stocked={stocked} quietNotice={quietNotice} onShowSongs={onShowSongs} />}
+      {front && <BuildLine />}
     </main>
   );
 }

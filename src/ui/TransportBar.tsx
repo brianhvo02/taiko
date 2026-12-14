@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Snapshot } from '../player/store';
 import { store } from '../player/store';
+import { BuildLine } from './BuildLine';
 import { canFloat } from './FloatingLyrics';
 import { nowPlaying, pickFiles, qualityOf } from './format';
 import { IconButton, PlayButton, SeekBar, VolumeControl } from './PlaybackControls';
@@ -188,6 +189,7 @@ export function TransportBar({ snap, onFindSong, lyricsShown, onFocus, floating,
                 </div>
               )}
               {snap.canSetVolume && <div className="extras-volume">{volume}</div>}
+              <BuildLine />
             </div>
           )}
         </div>

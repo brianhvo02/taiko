@@ -14,7 +14,7 @@ import { mergeInto, sameSong, serialize } from '../lyrics/merge';
 import { openLyrics, songFromDoc } from '../lyrics/ttml';
 import type { LyricsSource, Song } from '../lyrics/ttml';
 import {
-  NasError, clearPairing, fetchFolder, fetchLibrary, fetchFavourites, fetchHistory, fetchLyrics, fetchMoved, fetchPlayCounts, fetchPlaylists, fetchSharedPlaylists, fetchTicket, fetchUser, forget, loadLastPath, loadPairing, makeInvite, pair, parsePairLink, reportPlay, saveLastPath, savePairing, searchLibrary, sendPlaylists, sendSharedTracks, clearLyricsFrom, setFavouriteAlbum, setFavouriteSong, setLyricsFrom, startScan,
+  NasError, clearPairing, fetchFolder, fetchLibrary, fetchFavourites, fetchHistory, fetchLyrics, fetchMoved, fetchPlayCounts, fetchPlaylists, fetchSharedPlaylists, fetchTicket, fetchMe, forget, loadLastPath, loadPairing, makeInvite, pair, parsePairLink, reportPlay, saveLastPath, savePairing, searchLibrary, sendPlaylists, sendSharedTracks, clearLyricsFrom, setFavouriteAlbum, setFavouriteSong, setLyricsFrom, startScan,
 } from '../nas/client';
 import type { PairLink, Pairing } from '../nas/client';
 import { lyricsBelongTo, pathOfTrackId, trackIdOf } from '../shared/api';
@@ -1913,17 +1913,22 @@ class PlayerStore {
 
   /* ---------- Users, and the playlists they share ---------- */
 
-  /** Asks the NAS whose device this is; the name may have changed since pairing. */
+  /** Asks the NAS whose device this is and which build it runs; the name, or the server, may have changed since pairing. */
   private async refreshUser(): Promise<void> {
     const pairing = this.snapshot.pairing;
     if (!pairing) return;
     try {
-      const user = await fetchUser(pairing);
-      if (this.snapshot.pairing !== pairing || !user) return;
-      if (user.id === pairing.user?.id && user.name === pairing.user.name) return;
-      const next = { ...pairing, user };
+      const me = await fetchMe(pairing);
+      if (this.snapshot.pairing !== pairing) return;
+      const user = me.user ?? pairing.user;
+      const server = me.server ?? undefined;
+      const sameUser = user?.id === pairing.user?.id && user?.name === pairing.user?.name;
+      const sameServer = server?.version === pairing.server?.version && server?.channel === pairing.server?.channel && server?.commit === pairing.server?.commit;
+      if (sameUser && sameServer) return;
+      const { user: _user, server: _server, ...rest } = pairing;
+      const next = { ...rest, ...(user ? { user } : {}), ...(server ? { server } : {}) };
       savePairing(next);
-      this.set({ pairing: next, user });
+      this.set({ pairing: next, user: user ?? null });
     } catch (error) {
       if (error instanceof NasError && error.status === 401) this.nasFailed(error, '');
     }
@@ -2554,6 +2559,7 @@ class PlayerStore {
       const pairing = await pair(link, deviceName);
       this.set({ pairing, pendingPair: null, pairError: '', nasFolder: null, playlists: loadPlaylists(pairing.base), openPlaylist: null, user: pairing.user ?? null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, songsTab: 'folders' });
       void this.syncPlaylists().then(() => this.repointStored());
+      void this.refreshUser();
       void this.loadShared();
       void this.loadListening();
       this.startLive();

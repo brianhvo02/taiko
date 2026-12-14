@@ -88,6 +88,13 @@ test('pairs from an invite link, browses the folders and plays a song with its l
   await expect(panel.getByText('This folder has no songs or folders.')).toBeVisible();
 });
 
+test('says which build the NAS runs, once paired', async ({ page }) => {
+  await pair(page, 'Build test');
+  await expect(page.locator('.way.nas')).toContainText(/It runs Taiko server \d+\.\d+\.\d+ dev\./);
+  await page.reload();
+  await expect(page.locator('.way.nas')).toContainText(/It runs Taiko server \d+\.\d+\.\d+ dev\./);
+});
+
 test('keeps the pairing and the folder across a reload, and forgets the NAS when asked', async ({ page }) => {
   await pair(page, 'Reload test');
   await page.getByRole('button', { name: 'Open from NAS' }).click();

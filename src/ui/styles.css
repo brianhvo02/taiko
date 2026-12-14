@@ -637,6 +637,11 @@ body.floating .part-name { padding-top: 0; }
 .missing summary:hover { color: var(--hide); }
 .missing ul { margin: .3rem 0 0; padding-left: 1.1rem; }
 .album-text .notice { font-size: var(--small); margin: 0 0 .6rem; }
+/* Which build this is, at the foot of the first screen and of the options. */
+.build-line { margin: 1.5rem 0 0; color: var(--quiet); font-size: var(--small); }
+.build-line a { margin-left: .6rem; color: inherit; }
+.build-line a:hover { color: var(--hide); }
+.extras .build-line { margin-top: .75rem; }
 /* Who but its owner may use a playlist. */
 .access { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; margin-top: .75rem; color: var(--quiet); font-size: var(--small); }
 .access select { font-size: var(--small); }

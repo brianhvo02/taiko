@@ -16,6 +16,17 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/');
 });
 
+test('the player says which build it is, on the first screen and in the options', async ({ page }) => {
+  const line = page.locator('.start .build-line');
+  await expect(line).toHaveText(/^Taiko \d+\.\d+\.\d+ dev · [0-9a-f]{7}/);
+  const news = line.getByRole('link', { name: "What's new" });
+  await expect(news).toHaveAttribute('href', 'https://github.com/brianhvo02/taiko/blob/main/CHANGELOG.md');
+  await expect(news).toHaveAttribute('target', '_blank');
+  await pick(page, 'Choose files', [lanterns()]);
+  await page.getByRole('button', { name: 'Options' }).click();
+  await expect(page.locator('#extras .build-line')).toHaveText(/^Taiko \d+\.\d+\.\d+ dev · /);
+});
+
 test('furigana show over kanji when the switch is on', async ({ page }) => {
   await pick(page, 'Choose files', [lanterns(), ...versions]);
   const rt = page.locator('.lyrics .line').first().locator('rt').first();

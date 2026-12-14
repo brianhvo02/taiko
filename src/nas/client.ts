@@ -3,7 +3,7 @@
  * from the owner's invite link; the token it gets back is kept in this browser's storage.
  */
 import { toPlaylists } from '../shared/playlists';
-import type { NasTrack, FavouritesResponse, HistoryResponse, InviteResponse, MeResponse, NasUser, PlayCountsResponse, SharedPlaylistsResponse } from '../shared/api';
+import type { NasTrack, FavouritesResponse, HistoryResponse, InviteResponse, MeResponse, NasUser, PlayCountsResponse, SharedPlaylistsResponse, ServerBuild } from '../shared/api';
 import { trackIdOf } from '../shared/api';
 import type { SavedTrack, SharedPlaylist } from '../shared/playlists';
 import type { ApiError, BrowseResponse, LibraryResponse, MovedRequest, MovedResponse, PairRequest, PairResponse, PlaylistsResponse, PlaylistsUpdate, ScanResponse, SearchResponse, TicketRequest, TicketResponse } from '../shared/api';
@@ -16,6 +16,8 @@ export interface Pairing {
   deviceName: string;
   /** Whose device this is, on a NAS that has users. */
   user?: NasUser;
+  /** Which build the server was when last asked; missing for a server from before it said. */
+  server?: ServerBuild;
 }
 
 export interface PairLink {
@@ -224,9 +226,12 @@ export async function fetchPlayCounts(pairing: Pairing, ids: string[]): Promise<
 }
 
 /** Who this device belongs to, as the NAS has it now (a user can be renamed). Null from a server without users. */
-export async function fetchUser(pairing: Pairing): Promise<NasUser | null> {
+export async function fetchMe(pairing: Pairing): Promise<{ user: NasUser | null; server: ServerBuild | null }> {
   const me = (await (await request(pairing.base, 'me', {}, pairing.token)).json()) as MeResponse;
-  return me.user ?? null;
+  const build = me.server;
+  const server = build && typeof build.version === 'string' && typeof build.commit === 'string' && (build.channel === 'stable' || build.channel === 'beta' || build.channel === 'dev')
+    ? { version: build.version, channel: build.channel, commit: build.commit } : null;
+  return { user: me.user ?? null, server };
 }
 
 /** Makes an invite for another device of this device's user. */
