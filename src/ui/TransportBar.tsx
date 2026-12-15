@@ -13,6 +13,7 @@ import { IconButton, PlayButton, SeekBar, VolumeControl } from './PlaybackContro
 interface TransportBarProps {
   snap: Snapshot;
   onFindSong: () => void;
+  onShortcuts: () => void;
   /** Whether lyrics are on the screen, so there is something to put on the full screen. */
   lyricsShown: boolean;
   onFocus: () => void;
@@ -21,7 +22,7 @@ interface TransportBarProps {
   onFloat: () => void;
 }
 
-export function TransportBar({ snap, onFindSong, lyricsShown, onFocus, floating, onFloat }: TransportBarProps) {
+export function TransportBar({ snap, onFindSong, onShortcuts, lyricsShown, onFocus, floating, onFloat }: TransportBarProps) {
   const optionsRef = useRef<HTMLDivElement>(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const now = nowPlaying(snap);
@@ -176,6 +177,7 @@ export function TransportBar({ snap, onFindSong, lyricsShown, onFocus, floating,
               )}
               <button className="plain-button" type="button" onClick={async () => store.addFiles(await pickFiles())}>Add lyrics or music</button>
               <button className="plain-button" type="button" onClick={() => { setOptionsOpen(false); onFindSong(); }}>Find this song in Apple Music</button>
+              <button className="plain-button keyboard-only" type="button" onClick={() => { setOptionsOpen(false); onShortcuts(); }}>Keyboard shortcuts</button>
               {snap.canCast && snap.pairing && (
                 <button className="plain-button" type="button" onClick={() => { setOptionsOpen(false); void (snap.casting ? store.stopCast() : store.startCast()); }}>
                   {snap.casting ? `Stop casting to ${snap.casting}` : 'Cast to a speaker or TV'}

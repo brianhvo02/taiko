@@ -10,6 +10,7 @@ There are two channels. **Stable** is <https://taiko-player.pages.dev>; it chang
 
 - **Duets and backing vocals:** when a lyrics file says who sings each line, the second singer's lines sit on the right, and backing vocals show smaller under their line, filling as they are sung.
 - **Share lines of a song:** choose up to five lines and get a picture of them to save or share; for a song on your NAS, also a link that opens it at the first of them.
+- **Keyboard shortcuts:** next and previous, volume, mute, favourite, shuffle, repeat and search from the keyboard; press ? for the list.
 
 ## 1.0.0 — 2026-12-14
 

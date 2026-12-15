@@ -371,6 +371,15 @@ ruby { ruby-position: over; }
   border: 1px solid var(--brass);
 }
 .share-count { margin: 0; font-family: var(--ui-face); }
+/* The list of keyboard shortcuts: the keys, as their caps read, and what each does. */
+.shortcut-list { display: grid; gap: .5rem; margin: 0; }
+.shortcut { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 1rem; align-items: baseline; }
+.shortcut dt { display: flex; flex-wrap: wrap; gap: .35rem; }
+.shortcut dd { margin: 0; color: var(--quiet); }
+kbd { font-family: var(--ui-face); font-size: var(--small); padding: .1rem .45rem; border: 1px solid var(--rule); border-radius: .25rem; color: var(--hide); white-space: nowrap; }
+.dialog.shortcuts { max-height: calc(100dvh - 2rem); overflow: auto; }
+/* A device with no keyboard to speak of isn't offered its shortcuts. */
+@media (hover: none) and (pointer: coarse) { .keyboard-only { display: none; } }
 .dialog.share { width: min(30rem, 100%); max-height: calc(100dvh - 2rem); overflow: auto; }
 .share-card { display: block; width: auto; max-width: 100%; max-height: min(56dvh, 34rem); margin-inline: auto; aspect-ratio: 4 / 5; border: 1px solid var(--rule); }
 .share-note { margin: 0; font-size: var(--small); }

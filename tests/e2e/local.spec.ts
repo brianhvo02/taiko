@@ -730,3 +730,77 @@ test('where the browser can share a picture, the lines go to its share sheet', a
   expect(shared).toMatchObject({ name: '紙の灯籠 lyrics.png', type: 'image/png', text: '紙の灯籠, Midori Vale' });
   expect(shared!.size).toBeGreaterThan(1000);
 });
+
+test('the keyboard steers the player', async ({ page }) => {
+  await pick(page, 'Choose files', [lanterns(), harbour(), { name: 'Lanterns.json', content: lyrics.plain }]);
+  const title = page.locator('.now-title');
+  const volume = () => page.evaluate(() => (window as unknown as { taikoStore: { getSnapshot(): { volume: number } } }).taikoStore.getSnapshot().volume);
+  await expect(title).toContainText('紙の灯籠');
+
+  // Next and previous, by letter and by Shift with an arrow.
+  await page.keyboard.press('n');
+  await expect(title).toHaveText('Harbour Lights');
+  await page.keyboard.press('p');
+  await expect(title).toContainText('紙の灯籠');
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(title).toHaveText('Harbour Lights');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect(title).toContainText('紙の灯籠');
+  // A key held down asks once.
+  await page.evaluate(() => dispatchEvent(new KeyboardEvent('keydown', { key: 'n', repeat: true, bubbles: true })));
+  await page.waitForTimeout(300);
+  await expect(title).toContainText('紙の灯籠');
+
+  // Mute, and the volume.
+  await page.keyboard.press('m');
+  await expect(page.getByRole('button', { name: 'Unmute' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('m');
+  await expect(page.getByRole('button', { name: 'Mute', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  const before = await volume();
+  await page.keyboard.press('Shift+ArrowDown');
+  expect(await volume()).toBeCloseTo(before - 0.05);
+  await page.keyboard.press('Shift+ArrowUp');
+  expect(await volume()).toBeCloseTo(before);
+
+  // Shuffle and repeat.
+  await page.keyboard.press('s');
+  await expect(page.getByRole('button', { name: 'Shuffle' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('s');
+  await expect(page.getByRole('button', { name: 'Shuffle' })).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('r');
+  await expect(page.getByRole('button', { name: 'Repeat: all songs' })).toBeVisible();
+  await page.keyboard.press('r');
+  await page.keyboard.press('r');
+  await expect(page.getByRole('button', { name: 'Repeat: off' })).toBeVisible();
+
+  // "/" goes to the search, and a letter typed there is only a letter.
+  await page.keyboard.press('/');
+  const search = page.getByLabel('Search your library');
+  await expect(search).toBeFocused();
+  await page.keyboard.type('n');
+  await expect(search).toHaveValue('n');
+  await expect(title).toContainText('紙の灯籠');
+  await search.fill('');
+  await search.blur();
+
+  // "?" lists the keys; under the list the keys rest; Escape or "?" puts it away.
+  await page.keyboard.press('?');
+  const list = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await expect(list).toContainText('Next song');
+  await page.keyboard.press('n');
+  await page.waitForTimeout(300);
+  await expect(title).toContainText('紙の灯籠');
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+  await page.keyboard.press('?');
+  await expect(list).toBeVisible();
+  await page.keyboard.press('?');
+  await expect(list).toHaveCount(0);
+
+  // The list is in the options too.
+  await page.getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('button', { name: 'Keyboard shortcuts' }).click();
+  await expect(list).toBeVisible();
+  await list.getByRole('button', { name: 'Done' }).click();
+  await expect(list).toHaveCount(0);
+});
