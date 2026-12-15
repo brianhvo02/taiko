@@ -152,3 +152,92 @@ describe('LRC', () => {
     expect(lines[2].begin).toBe(29.5);
   });
 });
+
+describe('singers and backing vocals', () => {
+  const NS = 'xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"';
+  const agents = (...list: [string, string][]) => list.map(([id, type]) => `<ttm:agent type="${type}" xml:id="${id}"/>`).join('');
+  const doc = (head: string, body: string, timing = 'Word', extras = '') =>
+    `<tt ${NS} itunes:timing="${timing}" xml:lang="ja"><head><metadata>${head}<iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal">${extras}</iTunesMetadata></metadata></head><body><div>${body}</div></body></tt>`;
+  const p = (key: string, begin: number, agent: string | null, inner: string) =>
+    `<p begin="${begin}.000" end="${begin + 4}.000" itunes:key="${key}"${agent ? ` ttm:agent="${agent}"` : ''}>${inner}</p>`;
+  const word = (begin: string, end: string, value: string) => `<span begin="${begin}" end="${end}">${value}</span>`;
+  const sung = (begin: number) => word(`${begin}.000`, `${begin + 4}.000`, 'うた');
+  const linesOf = (xml: string) => {
+    const song = songFromDoc(openLyrics(xml, 'song.ttml').doc);
+    return { song, lines: song.parts.flatMap((part) => part.lines) };
+  };
+  const BG = '<span ttm:role="x-bg"><span begin="5.000" end="7.500">(ああ)</span></span>';
+  const L1 = `<p begin="2.000" end="6.000" itunes:key="L1" ttm:agent="v1">${word('2.000', '4.000', '紙の')}${word('4.000', '6.000', '灯籠')}${BG}</p>`;
+
+  it('keeps every line of a one-singer song on the start side', () => {
+    const { song, lines } = linesOf(doc(agents(['v1', 'person']), p('L1', 2, 'v1', sung(2)) + p('L2', 8, 'v1', sung(8))));
+    expect(lines.map((line) => line.side)).toEqual(['start', 'start']);
+    expect(lines.every((line) => line.background === null)).toBe(true);
+    expect(song.hasSides).toBe(false);
+  });
+
+  it('puts a second singer on the end side, and groups and unknown singers on the start side', () => {
+    const body = p('L1', 2, 'v1', sung(2)) + p('L2', 8, 'v2', sung(8)) + p('L3', 14, 'v1000', sung(14)) + p('L4', 20, 'v9', sung(20)) + p('L5', 26, null, sung(26));
+    const { song, lines } = linesOf(doc(agents(['v1', 'person'], ['v2', 'person'], ['v1000', 'group']), body));
+    expect(lines.map((line) => line.side)).toEqual(['start', 'end', 'start', 'start', 'start']);
+    expect(song.hasSides).toBe(true);
+  });
+
+  it('puts every singer after the first on the end side', () => {
+    const body = p('L1', 2, 'v1', sung(2)) + p('L2', 8, 'v2', sung(8)) + p('L3', 14, 'v3', sung(14));
+    expect(linesOf(doc(agents(['v1', 'person'], ['v2', 'person'], ['v3', 'person']), body)).lines.map((line) => line.side)).toEqual(['start', 'end', 'end']);
+  });
+
+  it('keeps a song on the start side when only the second listed person sings', () => {
+    const { song, lines } = linesOf(doc(agents(['v1', 'person'], ['v2', 'person']), p('L1', 2, 'v2', sung(2)) + p('L2', 8, 'v2', sung(8))));
+    expect(lines.map((line) => line.side)).toEqual(['start', 'start']);
+    expect(song.hasSides).toBe(false);
+  });
+
+  it('keeps backing vocals apart from the line, which lasts until they end', () => {
+    const { lines } = linesOf(doc(agents(['v1', 'person']), L1));
+    expect(lines[0].original).toEqual([
+      { kind: 'word', text: '紙の', begin: 2, end: 4 },
+      { kind: 'word', text: '灯籠', begin: 4, end: 6 },
+    ]);
+    expect(lines[0].background).toEqual({ original: [{ kind: 'word', text: '(ああ)', begin: 5, end: 7.5 }], roman: null });
+    expect([lines[0].begin, lines[0].end]).toEqual([2, 7.5]);
+  });
+
+  it('keeps the backing vocals of the romanization apart too', () => {
+    const roman = `<transliterations><transliteration xml:lang="ja-Latn"><text for="L1">${word('2.000', '4.000', 'kami no').replace('<span', '<span xmlns="http://www.w3.org/ns/ttml"')} ${word('4.000', '6.000', 'tourou').replace('<span', '<span xmlns="http://www.w3.org/ns/ttml"')} <span xmlns="http://www.w3.org/ns/ttml" ttm:role="x-bg"><span begin="5.000" end="7.500">(aa)</span></span></text></transliteration></transliterations>`;
+    const { lines } = linesOf(doc(agents(['v1', 'person']), L1, 'Word', roman));
+    expect(lines[0].roman).toEqual([
+      { kind: 'word', text: 'kami no', begin: 2, end: 4 },
+      { kind: 'space' },
+      { kind: 'word', text: 'tourou', begin: 4, end: 6 },
+    ]);
+    expect(lines[0].background?.roman).toEqual([{ kind: 'word', text: '(aa)', begin: 5, end: 7.5 }]);
+  });
+
+  it('keeps a line that is only backing vocals', () => {
+    const only = '<p begin="8.000" end="10.000" itunes:key="L2"><span ttm:role="x-bg"><span begin="8.000" end="10.000">(ねえ)</span></span></p>';
+    const { lines } = linesOf(doc(agents(['v1', 'person']), L1 + only));
+    expect(lines).toHaveLength(2);
+    expect(lines[1].original).toEqual([]);
+    expect(lines[1].background?.original).toHaveLength(1);
+  });
+
+  it('starts a line when its backing vocals do, if they come first', () => {
+    const early = `<p begin="2.000" end="6.000" itunes:key="L1">${word('2.000', '6.000', '紙の')}<span ttm:role="x-bg"><span begin="1.500" end="3.000">(ああ)</span></span></p>`;
+    expect(linesOf(doc('', early)).lines[0].begin).toBe(1.5);
+  });
+
+  it('gives backing vocals with no times of their own their line\'s times', () => {
+    const { song, lines } = linesOf(doc('', '<p begin="2.000" end="6.000" itunes:key="L1">main<span ttm:role="x-bg">(ooh)</span></p>', 'Line'));
+    expect(text(lines[0].original)).toBe('main');
+    expect(lines[0].background?.original).toEqual([{ kind: 'word', text: '(ooh)', begin: 2, end: 6 }]);
+    expect([lines[0].begin, lines[0].end]).toEqual([2, 6]);
+    expect(song.wordTimed).toBe(false);
+  });
+
+  it('reads an LRC file as one singer with no backing vocals', () => {
+    const lines = songFromDoc(openLyrics('[00:01.00]Paper lanterns\n[00:03.50]Crossing the night\n[00:06.00]\n', 'song.lrc').doc).parts[0].lines;
+    expect(lines.every((line) => line.side === 'start' && line.background === null)).toBe(true);
+  });
+});

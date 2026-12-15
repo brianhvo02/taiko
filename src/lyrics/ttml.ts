@@ -24,6 +24,13 @@ export interface LyricLine {
   roman: Piece[] | null;
   /** One untimed sentence, or '' when the file has no translation of this line. */
   translation: string;
+  /**
+   * Which side the line is set on: `end` for a singer other than the song's first, `start` for everyone else (the
+   * first singer, a group, a line that names nobody).
+   */
+  side: 'start' | 'end';
+  /** The backing vocals sung with this line (Apple marks them `ttm:role="x-bg"`), or null when it has none. */
+  background: { original: Piece[]; roman: Piece[] | null } | null;
 }
 
 export interface SongPart {
@@ -39,6 +46,8 @@ export interface Song {
   writers: string[];
   hasRoman: boolean;
   hasTranslation: boolean;
+  /** Whether any line is on the `end` side: a song two or more people sing in turn. */
+  hasSides: boolean;
   /**
    * Whether the words have their own timings. False when the file only says when each line starts and ends: a
    * plain LRC file, or Apple's line-timed lyrics. Such a line lights up whole; it is not swept word by word.
@@ -73,24 +82,44 @@ export function parseTime(value: string | null): number {
   return value.trim().split(':').reduce((total, part) => total * 60 + parseFloat(part), 0);
 }
 
-function pieces(node: Element, begin: number, end: number, out: Piece[] = []): Piece[] {
+const isBackground = (el: Element): boolean => el.getAttribute('ttm:role') === 'x-bg';
+
+/** What to read of a line: its own words (`main`), or only the backing vocals inside it (`background`). */
+type Layer = 'main' | 'background';
+
+function pieces(node: Element, begin: number, end: number, layer: Layer = 'main', out: Piece[] = [], inside = false): Piece[] {
+  const wanted = layer === 'main' || inside;
   for (const child of Array.from(node.childNodes)) {
     if (child.nodeType === 3) {
+      if (!wanted) continue;
       const text = child.nodeValue ?? '';
       if (text.trim()) out.push({ kind: 'word', text, begin, end });
       else if (text) out.push({ kind: 'space' });
     } else if (child.nodeType === 1) {
       const el = child as Element;
+      const background = isBackground(el);
+      if (background && layer === 'main') continue;
       const b = parseTime(el.getAttribute('begin'));
       const e = parseTime(el.getAttribute('end'));
       const ownBegin = Number.isNaN(b) ? begin : b;
       const ownEnd = Number.isNaN(e) ? end : e;
-      if (el.children.length) pieces(el, ownBegin, ownEnd, out);
-      else if (el.textContent) out.push({ kind: 'word', text: el.textContent, begin: ownBegin, end: ownEnd });
+      if (el.children.length) pieces(el, ownBegin, ownEnd, layer, out, inside || background);
+      else if (el.textContent && (wanted || background)) out.push({ kind: 'word', text: el.textContent, begin: ownBegin, end: ownEnd });
     }
   }
   return out;
 }
+
+/** A row of words without the spaces left at its ends (where backing vocals were taken out of it, say). */
+function trimmed(row: Piece[]): Piece[] {
+  let from = 0;
+  let to = row.length;
+  while (from < to && row[from].kind === 'space') from++;
+  while (to > from && row[to - 1].kind === 'space') to--;
+  return row.slice(from, to);
+}
+
+const wordsOf = (row: Piece[]): Word[] => row.filter((piece): piece is Word => piece.kind === 'word');
 
 /** Builds the song a document describes. Throws when it has no lines. */
 export function songFromDoc(doc: Document): Song {
@@ -110,7 +139,14 @@ export function songFromDoc(doc: Document): Song {
     if (key && sentence) translationByKey.set(key, sentence);
   }
 
+  // The singers the head lists, and the first of the people among them who sings a line: that one's lines stay on
+  // the start side, and every other person's go to the end side.
+  const people = new Set(all(doc, 'agent').filter((agent) => agent.getAttribute('type') === 'person').map((agent) => agent.getAttribute('xml:id') ?? ''));
+  const singing = new Set(all(body, 'p').map((p) => p.getAttribute('ttm:agent') ?? ''));
+  const first = [...people].find((id) => singing.has(id));
+
   const parts: (SongPart & { node: Node | null })[] = [];
+  let wordTimed = false;
   // Lyrics with no times at all are kept as lines to read; among timed lines, one without a time is left out.
   const timed = all(body, 'p').some((p) => !Number.isNaN(parseTime(p.getAttribute('begin'))));
   for (const p of all(body, 'p')) {
@@ -127,12 +163,22 @@ export function songFromDoc(doc: Document): Song {
       part = { node: p.parentNode, name: name.replace(/([a-z])([A-Z])/g, (_, a: string, b: string) => `${a}-${b.toLowerCase()}`), lines: [] };
       parts.push(part);
     }
+    const original = trimmed(pieces(p, begin, lineEnd));
+    const behind = trimmed(pieces(p, begin, lineEnd, 'background'));
+    const behindRoman = romanEntry ? trimmed(pieces(romanEntry, begin, lineEnd, 'background')) : [];
+    // Word-timed when any word starts or ends at a time that isn't its line's.
+    if ([...original, ...behind].some((piece) => piece.kind === 'word' && (piece.begin !== begin || piece.end !== lineEnd))) wordTimed = true;
+    const agent = p.getAttribute('ttm:agent') ?? '';
+    // The line lasts as long as anything in it is sung, its backing vocals too.
+    const times = wordsOf(behind).flatMap((word) => [word.begin, word.end]).filter(Number.isFinite);
     part.lines.push({
-      begin,
-      end: lineEnd,
-      original: pieces(p, begin, lineEnd),
-      roman: romanEntry ? pieces(romanEntry, begin, lineEnd) : null,
+      begin: Math.min(begin, ...times),
+      end: Math.max(lineEnd, ...times),
+      original,
+      roman: romanEntry ? trimmed(pieces(romanEntry, begin, lineEnd)) : null,
       translation: translationByKey.get(key) ?? '',
+      side: first !== undefined && agent !== first && people.has(agent) ? 'end' : 'start',
+      background: behind.length ? { original: behind, roman: behindRoman.length ? behindRoman : null } : null,
     });
   }
   if (!parts.length) throw new Error('no lines');
@@ -145,8 +191,8 @@ export function songFromDoc(doc: Document): Song {
     writers: all(doc, 'songwriter').map((w) => (w.textContent ?? '').trim()).filter(Boolean),
     hasRoman: lines.some((line) => line.roman),
     hasTranslation: lines.some((line) => line.translation),
-    // Word-timed when any word in the song starts or ends at a time that isn't its line's.
-    wordTimed: lines.some((line) => line.original.some((piece) => piece.kind === 'word' && (piece.begin !== line.begin || piece.end !== line.end))),
+    hasSides: lines.some((line) => line.side === 'end'),
+    wordTimed,
     timed,
   };
 }
