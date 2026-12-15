@@ -435,6 +435,15 @@ describe('Library', () => {
       expect(found(lib, 'crossing night')).toEqual([['Paper Lanterns', 6, '夜を渡る', 'Crossing the night']]);
     });
 
+    it('finds words written without spaces in a line whose file spaces them', async () => {
+      writeFile(path.join(market(), '3.lrc'), '[00:03.00]石の 橋を 渡る\n[00:07.00]over the stone bridge\n');
+      const lib = await scanned();
+      expect(found(lib, '石の橋')).toEqual([['No Words', 3, '石の 橋を 渡る', '']]);
+      expect(found(lib, '橋を渡る 石')).toHaveLength(1);
+      // Only for writing that doesn't space its words: "thestone" is not in "the stone".
+      expect(found(lib, 'thestone')).toEqual([]);
+    });
+
     it('wants every word in one line, in one of its forms', async () => {
       const lib = await scanned();
       // "stalls" and "bell" are in different lines; "kami" and "rain" in different forms of one line.

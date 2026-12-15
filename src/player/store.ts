@@ -96,6 +96,15 @@ export interface AlbumView {
   cover: string | null;
 }
 
+/** A song found by a line of its lyrics: the line as sung, when it starts, and the form the words were found in. */
+export interface FoundLine {
+  track: Track;
+  at: number | null;
+  line: string;
+  /** The line's romanization or translation when the words were found there; else ''. */
+  matched: string;
+}
+
 export interface Snapshot {
   /** The songs picked on this device. */
   tracks: Track[];
@@ -131,6 +140,8 @@ export interface Snapshot {
   /** What is typed in the library's search, and the NAS songs found for it. */
   libraryQuery: string;
   searchTracks: Track[];
+  /** The songs the NAS found by a line of their lyrics, for the same query. */
+  searchLyrics: FoundLine[];
   /** Whether the Songs panel is open. */
   songsOpen: boolean;
   /** The song whose lyrics are being chosen from another song, while that dialog is open. */
@@ -241,7 +252,7 @@ class PlayerStore {
   private snapshot: Snapshot = {
     tracks: [], queue: [], currentId: null, currentTrack: null, song: null, lyricsLoading: false, lyricsNames: [], songInfo: null, usInfo: null,
     playing: false, duration: 0, offset: 0, ...loadSettings(), notice: '',
-    view: 'library', page: { kind: 'home' }, library: { state: 'idle', albums: [], scanning: false }, album: null, libraryQuery: '', searchTracks: [],
+    view: 'library', page: { kind: 'home' }, library: { state: 'idle', albums: [], scanning: false }, album: null, libraryQuery: '', searchTracks: [], searchLyrics: [],
     pairing: START_PAIRING, nasState: 'idle', nasFolder: null, songsOpen: false, lyricsFromFor: null, choosingLines: false, chosenLines: [], songsTab: START_PAIRING ? 'folders' : 'device', source: { kind: 'device' },
     playlists: START_PAIRING ? loadPlaylists(START_PAIRING.base) : [], openPlaylist: null, playlistsShared: false, user: START_PAIRING?.user ?? null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, offline: { sets: [], ids: [], busy: null, use: null }, devices: [], live: false, rooms: [], sharing: false, privateSession: loadPrivateSession(), listeners: 0, joined: null, volume: loadVolume(), muted: false, canSetVolume: volumeCanBeSet(), mixing: false, canMix: mixerPossible(), canGapless: enginePossible(), canCast: castPossible(), casting: '', canAirplay: false, pendingPair: null, pairError: '',
   };
@@ -620,7 +631,7 @@ class PlayerStore {
 
   /** Shows the library's front page. */
   showHome(): void {
-    this.set({ view: 'library', page: { kind: 'home' }, libraryQuery: '', searchTracks: [], songsOpen: false });
+    this.set({ view: 'library', page: { kind: 'home' }, libraryQuery: '', searchTracks: [], searchLyrics: [], songsOpen: false });
     this.writeRoute({ kind: 'home' }, 'push');
   }
 
@@ -638,13 +649,13 @@ class PlayerStore {
   }
 
   showArtist(name: string): void {
-    this.set({ view: 'library', page: { kind: 'artist', name }, libraryQuery: '', searchTracks: [], songsOpen: false });
+    this.set({ view: 'library', page: { kind: 'artist', name }, libraryQuery: '', searchTracks: [], searchLyrics: [], songsOpen: false });
     this.writeRoute({ kind: 'artist', name }, 'push');
   }
 
   /** Shows an album made of songs from this device (they are grouped by their album tag). */
   showDeviceAlbum(name: string): void {
-    this.set({ view: 'library', page: { kind: 'deviceAlbum', name }, libraryQuery: '', searchTracks: [], songsOpen: false });
+    this.set({ view: 'library', page: { kind: 'deviceAlbum', name }, libraryQuery: '', searchTracks: [], searchLyrics: [], songsOpen: false });
   }
 
   /** Shows an album on the NAS, as a step the browser's back button can undo. */
@@ -657,7 +668,7 @@ class PlayerStore {
     const pairing = this.snapshot.pairing;
     if (!pairing) return;
     const run = ++this.albumRun;
-    this.set({ view: 'library', page: { kind: 'album', path }, libraryQuery: '', searchTracks: [], album: { path, state: 'loading', tracks: [], cover: null } });
+    this.set({ view: 'library', page: { kind: 'album', path }, libraryQuery: '', searchTracks: [], searchLyrics: [], album: { path, state: 'loading', tracks: [], cover: null } });
     try {
       const folder = await fetchFolder(pairing, path);
       if (run !== this.albumRun) return;
@@ -715,7 +726,7 @@ class PlayerStore {
   /** Searches the library as the listener types: albums and artists at once here, songs from the NAS a moment later. */
   setLibraryQuery(libraryQuery: string): void {
     const wasLyrics = this.snapshot.view === 'lyrics';
-    this.set({ libraryQuery, view: 'library', songsOpen: false, ...(libraryQuery.trim() ? {} : { searchTracks: [] }) });
+    this.set({ libraryQuery, view: 'library', songsOpen: false, ...(libraryQuery.trim() ? {} : { searchTracks: [], searchLyrics: [] }) });
     if (wasLyrics) this.writeRoute(this.libraryRoute(), 'push');
     clearTimeout(this.searchTimer);
     const query = libraryQuery.trim();
@@ -724,11 +735,25 @@ class PlayerStore {
     this.searchTimer = window.setTimeout(async () => {
       try {
         const found = await searchLibrary(pairing, query);
-        if (this.snapshot.libraryQuery.trim() === query) this.set({ searchTracks: found.tracks.map((track) => trackFromNas(track)) });
+        if (this.snapshot.libraryQuery.trim() !== query) return;
+        this.set({
+          searchTracks: found.tracks.map((track) => trackFromNas(track)),
+          // (A NAS from before lyrics were searched sends none.)
+          searchLyrics: (found.lyrics ?? []).map((match) => ({ track: trackFromNas(match.track), at: match.at, line: match.line, matched: match.matched })),
+        });
       } catch {
         // The albums and artists found here still show.
       }
     }, 250);
+  }
+
+  /** Plays a song found by a line of its lyrics, from just before that line, with the lyrics showing. */
+  async playFoundLine(found: FoundLine): Promise<void> {
+    const list = this.snapshot.searchLyrics.map((one) => one.track);
+    if (!list.includes(found.track)) return;
+    this.setQueue(list, { kind: 'search', query: this.snapshot.libraryQuery.trim() }, list.indexOf(found.track));
+    this.startNextAt = found.at !== null && found.at > 1 ? found.at - 0.5 : 0;
+    await this.select(found.track.id, true, 'push');
   }
 
   /** Opens the Songs panel, on the list asked for or the one it showed last. */
@@ -1107,6 +1132,7 @@ class PlayerStore {
       const { tracks, queue, currentTrack, nasFolder, album, searchTracks, lyricsFromFor } = this.snapshot;
       for (const one of [currentTrack, lyricsFromFor]) if (one?.nas?.id === nas.id) one.nas = nas;
       const patch: Partial<Snapshot> = { tracks: renew(tracks), queue: renew(queue), searchTracks: renew(searchTracks) };
+      for (const found of this.snapshot.searchLyrics) if (found.track.nas?.id === nas.id) found.track.nas = nas;
       if (nasFolder) patch.nasFolder = { ...nasFolder, tracks: renew(nasFolder.tracks) };
       if (album) patch.album = { ...album, tracks: renew(album.tracks) };
       // A song kept on this device plays its kept lyrics, so the change shows only once it is kept again.
@@ -2554,7 +2580,7 @@ class PlayerStore {
       this.liveUp = false;
       this.set({
         pairing: null, nasState: 'idle', nasFolder: null, playlists: [], openPlaylist: null, playlistsShared: false, user: null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, devices: [], live: false, rooms: [], sharing: false, listeners: 0, joined: null, songsTab: 'device',
-        library: { state: 'idle', albums: [], scanning: false }, album: null, page: { kind: 'home' }, searchTracks: [],
+        library: { state: 'idle', albums: [], scanning: false }, album: null, page: { kind: 'home' }, searchTracks: [], searchLyrics: [],
         notice: 'This device is no longer paired with the NAS. Ask its owner for a new invite.',
       });
       this.writeRoute({ kind: 'home' }, 'replace');
@@ -2642,7 +2668,7 @@ class PlayerStore {
     }
     this.set({
       pairing: null, nasState: 'idle', nasFolder: null, playlists: [], openPlaylist: null, playlistsShared: false, user: null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, devices: [], live: false, rooms: [], sharing: false, listeners: 0, joined: null, songsTab: 'device',
-      library: { state: 'idle', albums: [], scanning: false }, album: null, page: { kind: 'home' }, searchTracks: [], view: 'library',
+      library: { state: 'idle', albums: [], scanning: false }, album: null, page: { kind: 'home' }, searchTracks: [], searchLyrics: [], view: 'library',
       ...(playingFromNas ? { currentId: null, currentTrack: null, queue: [], song: null, lyricsNames: [], songInfo: null, usInfo: null } : {}),
     });
     this.writeRoute({ kind: 'home' }, 'replace');

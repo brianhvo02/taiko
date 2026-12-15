@@ -5,7 +5,7 @@ import type { QueueSource, SavedTrack } from '../player/persist';
 import type { Snapshot } from '../player/store';
 import { albumKey, sharedKey, store } from '../player/store';
 import type { NasAlbum } from '../shared/api';
-import { otherForms, qualityOf, sizeOf } from './format';
+import { otherForms, qualityOf, sizeOf, formatTime } from './format';
 import { AddToPlaylist, ForgetSongs, HEART, HEART_ON, KeepButton, QueueItems, playlistsKept, LIST, NOTE, RowMenu, SongRow, hasLyrics, rowText } from './rows';
 
 /**
@@ -451,11 +451,12 @@ function Results({ snap, query }: { snap: Snapshot; query: string }) {
   const artists = artistsOf(snap.library.albums).filter((artist) => matches(query, artist.name, artist.reading));
   const device = snap.tracks.filter((track) => matches(query, track.title, track.titleRoman, track.titleEnglish, track.artist, track.album));
   const songs = [...device, ...snap.searchTracks];
-  const nothing = albums.length + artists.length + songs.length === 0;
+  const inLyrics = snap.searchLyrics;
+  const nothing = albums.length + artists.length + songs.length + inLyrics.length === 0;
   return (
     <>
       <header className="library-head"><h1>Results for "{query}"</h1></header>
-      {nothing && <p className="library-note">Nothing in your library matches. Search looks at song, album and artist names, in any of their spellings.</p>}
+      {nothing && <p className="library-note">Nothing in your library matches. Search looks at the names of songs, albums and artists, in any of their spellings, and at lyrics.</p>}
       {artists.length > 0 && <section><h2>Artists</h2><ArtistList artists={artists} /></section>}
       {albums.length > 0 && <section><h2>Albums</h2><AlbumTiles albums={albums} /></section>}
       {songs.length > 0 && (
@@ -470,6 +471,26 @@ function Results({ snap, query }: { snap: Snapshot; query: string }) {
                 onPlay={() => void store.playFrom(track.nas ? snap.searchTracks : device, track.nas ? { kind: 'search', query } : { kind: 'device' }, track.id)}
                 menu={track.nas && <RowMenu label={`More for ${track.title}`}>{(close) => <AddToPlaylist snap={snap} tracks={[track]} close={close} />}</RowMenu>}
               />
+            ))}
+          </ul>
+        </section>
+      )}
+      {inLyrics.length > 0 && (
+        <section aria-label="In the lyrics">
+          <h2>In the lyrics</h2>
+          <ul className="songlist">
+            {inLyrics.map((found) => (
+              <li className="song-row" key={found.track.id}>
+                <button type="button" className={found.track.id === snap.currentId ? 'song current' : 'song'} aria-current={found.track.id === snap.currentId || undefined} onClick={() => void store.playFoundLine(found)}>
+                  <span className="song-lead">{NOTE}</span>
+                  <span className="song-title">{found.track.title}{found.track.artist && <span className="match-artist">{found.track.artist}</span>}</span>
+                  <span className="song-detail match">
+                    <span className="match-line">{found.line}</span>
+                    {found.matched && <span className="match-form">{found.matched}</span>}
+                  </span>
+                  <span className="song-meta">{found.at === null ? '' : formatTime(found.at)}</span>
+                </button>
+              </li>
             ))}
           </ul>
         </section>

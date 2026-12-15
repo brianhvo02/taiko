@@ -2,7 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { NAS, toneFlac } from './fixtures.ts';
-import { clearSharedPlaylists, mockCatalog, pair, pick } from './helpers.ts';
+import { clearSharedPlaylists, mockCatalog, pair, pick, shown } from './helpers.ts';
 
 test.beforeEach(() => clearSharedPlaylists());
 
@@ -109,6 +109,44 @@ test('searches albums, artists and songs by any of their names, and adds an albu
   await page.locator('.crumbs').getByRole('button', { name: 'Library' }).click();
   await page.getByRole('tab', { name: 'Playlists' }).click();
   await expect(page.locator('.names .name-row')).toContainText(['Shore']);
+});
+
+test('finds a song by a line of its lyrics, and plays it from that line', async ({ page }) => {
+  await openPaired(page);
+  const search = page.getByLabel('Search your library');
+  const found = page.getByRole('region', { name: 'In the lyrics' });
+
+  // By the translation: the line as it is sung, and the form the words were found in.
+  await search.fill('see you tomorrow');
+  await expect(found.locator('.song')).toHaveCount(1);
+  await expect(found.locator('.song-title')).toContainText('Paper Lanterns');
+  await expect(found.locator('.match-line')).toHaveText('また明日');
+  await expect(found.locator('.match-form')).toHaveText('See you tomorrow');
+  await expect(found.locator('.song-meta')).toHaveText('0:30');
+  await expect(page.getByText('Nothing in your library matches.')).toHaveCount(0);
+  // By the romanization, and by the words as written (which need no second form).
+  await search.fill('wataru yoru');
+  await expect(found.locator('.match-line')).toHaveText('夜を 渡る');
+  await expect(found.locator('.match-form')).toHaveText('yoru o wataru');
+  await search.fill('夜を渡る');
+  await expect(found.locator('.match-line')).toHaveText('夜を 渡る');
+  await expect(found.locator('.match-form')).toHaveCount(0);
+  // A song found by its name isn't listed a second time for its lyrics.
+  await search.fill('lanterns');
+  await expect(rows(page).locator('.song-title')).toHaveText(['Paper Lanterns']);
+  await expect(found).toHaveCount(0);
+  await search.fill('zzzz');
+  await expect(page.getByText('Nothing in your library matches. Search looks at the names of songs, albums and artists, in any of their spellings, and at lyrics.')).toBeVisible();
+
+  // Pressing it plays the song from the line, with the lyrics showing.
+  await search.fill('see you tomorrow');
+  await found.locator('.song').click();
+  await expect(page.locator('.now-title')).toContainText('Paper Lanterns');
+  await expect(page.locator('.lyrics .line')).toHaveCount(3);
+  await expect(page.locator('.play')).toHaveText('Pause');
+  await expect.poll(() => shown(page)).toBeGreaterThan(29.4);
+  expect(await shown(page)).toBeLessThan(34);
+  await expect(page.locator('.lyrics .line[data-state="active"]')).toContainText('また明日');
 });
 
 test('finds an album added to the NAS when asked to look for new music', async ({ page }) => {

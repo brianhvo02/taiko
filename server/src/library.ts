@@ -31,6 +31,9 @@ const MAX_LYRIC_CHARS = 300;
 /** A lyrics file larger than this isn't read for searching. */
 const MAX_LYRICS_BYTES = 2 * 1024 * 1024;
 
+/** A word in writing that doesn't space its words (kana, Han): it may be found across the spaces of a line. */
+const UNSPACED = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/;
+
 /** A line of a song as the search keeps it: its forms as written, and each folded for comparing. */
 interface IndexedLine {
   at: number | null;
@@ -38,6 +41,8 @@ interface IndexedLine {
   roman: string;
   translation: string;
   folded: [string, string, string];
+  /** The words as written, folded, with their spaces taken out: Japanese is typed without the spaces a file may put between its words. */
+  joined: string;
 }
 
 /** A track's `lyrics`, from the files `listFolder` found beside it. */
@@ -184,7 +189,7 @@ function indexedLines(versions: LyricText[][]): IndexedLine[] {
         const text = cut(line.text);
         const roman = cut(line.roman);
         const translation = cut(line.translation);
-        byLine.set(key, { at: line.at, text, roman, translation, folded: [folded(text), folded(roman), folded(translation)] });
+        byLine.set(key, { at: line.at, text, roman, translation, folded: [folded(text), folded(roman), folded(translation)], joined: folded(text).replace(/\s+/g, '') });
       }
     }
   }
@@ -314,7 +319,7 @@ export class Library {
       const lines = this.lines.get(track.id);
       if (!lines) continue;
       for (const line of lines) {
-        const form = line.folded.findIndex((text) => text !== '' && words.every((word) => text.includes(word)));
+        const form = line.folded.findIndex((text, which) => text !== '' && words.every((word) => text.includes(word) || (which === 0 && UNSPACED.test(word) && line.joined.includes(word))));
         if (form < 0) continue;
         out.push({ track, at: line.at, line: line.text, matched: form === 1 ? line.roman : form === 2 ? line.translation : '' });
         break;
