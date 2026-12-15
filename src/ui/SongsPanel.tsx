@@ -358,7 +358,8 @@ function Together({ snap }: { snap: Snapshot }) {
         ) : (
           <>
             <p>Let everyone on {nas} listen along with what this device plays: the same songs at the same moment, following your pauses and skips. Nobody sees what you play until you turn this on.</p>
-            <div className="actions"><button className="plain-button primary-button" type="button" disabled={snap.joined !== null} onClick={() => void store.shareListening(true)}>Let others listen along</button></div>
+            <div className="actions"><button className="plain-button primary-button" type="button" disabled={snap.joined !== null || snap.privateSession} onClick={() => void store.shareListening(true)}>Let others listen along</button></div>
+            {snap.privateSession && <p>Nobody can listen along during a private session.</p>}
           </>
         )}
       </section>

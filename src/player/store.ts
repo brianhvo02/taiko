@@ -25,7 +25,7 @@ import { MAX_SHARED_QUEUE } from '../shared/api';
 import type { FavouritesResponse, HistoryResponse, InviteResponse, LiveDevice, NasUser, PlaybackState, RemoteCommand, Room, RoomState, ServerBuild } from '../shared/api';
 import {
   cleanLyricScale, cleanName, loadOffsets, loadPendingPlays, loadPlaylistSync, loadPlaylists, loadSession, loadSettings, saveOffset, savePendingPlays, savePlaylistSync, savePlaylists, saveSession, saveSettings, withMoved, withTracks, withoutTrack,
-} from './persist';
+  loadPrivateSession, savePrivateSession } from './persist';
 import type { Playlist, QueueSource, SavedTrack, Session } from './persist';
 import { levelFactor } from './level';
 import { castPossible } from './cast';
@@ -189,6 +189,8 @@ export interface Snapshot {
   /** Listening together: who else is sharing what they play, whether this device is, and whom it is listening along with. */
   rooms: Room[];
   sharing: boolean;
+  /** Whether what this tab plays is kept out of the user's history (and can't be listened along with). */
+  privateSession: boolean;
   /** How many are listening along with this device while it shares. */
   listeners: number;
   joined: string | null;
@@ -241,7 +243,7 @@ class PlayerStore {
     playing: false, duration: 0, offset: 0, ...loadSettings(), notice: '',
     view: 'library', page: { kind: 'home' }, library: { state: 'idle', albums: [], scanning: false }, album: null, libraryQuery: '', searchTracks: [],
     pairing: START_PAIRING, nasState: 'idle', nasFolder: null, songsOpen: false, lyricsFromFor: null, choosingLines: false, chosenLines: [], songsTab: START_PAIRING ? 'folders' : 'device', source: { kind: 'device' },
-    playlists: START_PAIRING ? loadPlaylists(START_PAIRING.base) : [], openPlaylist: null, playlistsShared: false, user: START_PAIRING?.user ?? null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, offline: { sets: [], ids: [], busy: null, use: null }, devices: [], live: false, rooms: [], sharing: false, listeners: 0, joined: null, volume: loadVolume(), muted: false, canSetVolume: volumeCanBeSet(), mixing: false, canMix: mixerPossible(), canGapless: enginePossible(), canCast: castPossible(), casting: '', canAirplay: false, pendingPair: null, pairError: '',
+    playlists: START_PAIRING ? loadPlaylists(START_PAIRING.base) : [], openPlaylist: null, playlistsShared: false, user: START_PAIRING?.user ?? null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, offline: { sets: [], ids: [], busy: null, use: null }, devices: [], live: false, rooms: [], sharing: false, privateSession: loadPrivateSession(), listeners: 0, joined: null, volume: loadVolume(), muted: false, canSetVolume: volumeCanBeSet(), mixing: false, canMix: mixerPossible(), canGapless: enginePossible(), canCast: castPossible(), casting: '', canAirplay: false, pendingPair: null, pairError: '',
   };
   private listeners = new Set<() => void>();
   private source: LyricsSource | null = null;
@@ -1732,6 +1734,12 @@ class PlayerStore {
   private noteHeard(): void {
     const track = this.snapshot.currentTrack;
     if (this.audio.paused || !track?.nas || !this.snapshot.favourites || this.playTold) return;
+    // In a private session nothing is counted, and nothing heard during it counts afterwards.
+    if (this.snapshot.privateSession) {
+      this.heard = 0;
+      this.heardFrom = -1;
+      return;
+    }
     const at = this.position();
     const step = at - this.heardFrom;
     if (this.heardFrom >= 0 && step > 0 && step < 2) this.heard += step;
@@ -1880,12 +1888,22 @@ class PlayerStore {
     await this.select(id, true, 'push');
   }
 
+  /**
+   * Makes this tab's listening private, or stops: while it is, no play is told to the NAS and nobody can listen
+   * along. The user's own other devices still see and steer this one. It lasts until the tab closes.
+   */
+  setPrivateSession(on: boolean): void {
+    savePrivateSession(on);
+    this.set({ privateSession: on });
+    if (on && this.snapshot.sharing) void this.shareListening(false);
+  }
+
   /* ---------- Listening together ---------- */
 
   /** Starts letting everyone on the NAS listen along with what this device plays, or stops. */
   async shareListening(on: boolean): Promise<void> {
     const pairing = this.snapshot.pairing;
-    if (!pairing) return;
+    if (!pairing || (on && this.snapshot.privateSession)) return;
     if (!(await shareRoom(pairing, on))) {
       this.set({ notice: "Can't reach the NAS to change that. Try again in a moment." });
       return;

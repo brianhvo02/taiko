@@ -82,6 +82,7 @@ export function TransportBar({ snap, onFindSong, onShortcuts, lyricsShown, onFoc
             <span className="credit">{credit}</span>
             {quality && !snap.casting && <span className="quality" title="How this song's audio is stored">{quality}</span>}
             {snap.casting && <span className="quality casting">on {snap.casting}</span>}
+            {snap.privateSession && snap.favourites && <span className="quality private-mark" title="A private session: what you play isn't added to your history">Private</span>}
           </div>
         </div>
         {snap.favourites && snap.currentTrack?.nas && (
@@ -156,6 +157,14 @@ export function TransportBar({ snap, onFindSong, onShortcuts, lyricsShown, onFoc
                     {[2, 4, 6, 8, 12].map((seconds) => <option key={seconds} value={seconds}>{seconds} seconds</option>)}
                   </select>
                 </label>
+              )}
+              {snap.pairing && snap.favourites && (
+                <>
+                  <label className="toggle">
+                    <input type="checkbox" checked={snap.privateSession} onChange={(e) => store.setPrivateSession(e.currentTarget.checked)} /> Private session
+                  </label>
+                  {snap.privateSession && <p className="toggle-note">Nothing you play is added to your history until you turn this off or close this tab.</p>}
+                </>
               )}
               {snap.song?.timed && (
                 <label className="toggle" title="When this is off, pressing a line does nothing, so a stray touch can't move the song.">

@@ -1222,3 +1222,59 @@ test('casting: the song moves to the speaker or TV, this page steers it, and it 
   expect((await log()).pop()).toEqual({ did: 'end' });
   await expect(page.locator('.play')).toHaveText('Play');
 });
+
+test("a private session: what is played isn't counted until it is turned off", async ({ page }) => {
+  await mockCatalog(page);
+  const name = `Rin ${Date.now() % 100000}`;
+  nasCommand('user', 'add', name);
+  await pair(page, 'Private test', name);
+  type Store = { getSnapshot(): { history: { total: number } | null; sharing: boolean; privateSession: boolean } };
+  const total = () => page.evaluate(() => (window as unknown as { taikoStore: Store }).taikoStore.getSnapshot().history?.total);
+  const sharing = () => page.evaluate(() => (window as unknown as { taikoStore: Store }).taikoStore.getSnapshot().sharing);
+  const song = '/nas/play/Music/Midori%20Vale/Night%20Market/untagged.flac';
+
+  // The song waits for Play, so the session can be made private before any of it is heard.
+  await page.goto(song);
+  await expect(page.locator('.play')).toHaveText('Play');
+  await expect.poll(total).toBe(0);
+  // This device lets others listen along; a private session ends that.
+  await page.getByRole('button', { name: 'Songs' }).first().click();
+  const panel = page.getByRole('complementary', { name: 'Songs' });
+  await panel.getByRole('tab', { name: 'Together' }).click();
+  await panel.getByRole('button', { name: 'Let others listen along' }).click();
+  await expect.poll(sharing).toBe(true);
+  await page.getByRole('button', { name: 'Options' }).click();
+  const private_ = page.getByLabel('Private session');
+  await expect(private_).not.toBeChecked();
+  await private_.check();
+  await expect(page.getByText('Nothing you play is added to your history until you turn this off or close this tab.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.bar .private-mark')).toHaveText('Private');
+  await expect.poll(sharing).toBe(false);
+  await expect(panel.getByRole('button', { name: 'Let others listen along' })).toBeDisabled();
+  await expect(panel.getByText('Nobody can listen along during a private session.')).toBeVisible();
+
+  // The five-second song, heard to its end: nothing is counted.
+  await page.locator('.play').click();
+  await expect(page.locator('.play')).toHaveText('Play', { timeout: 15_000 });
+  await page.waitForTimeout(2500);
+  await page.reload();
+  await expect.poll(total).toBe(0);
+
+  // The session outlasts a reload. Turned off, the next hearing counts.
+  await expect(page.locator('.play')).toHaveText('Play');
+  await page.getByRole('button', { name: 'Options' }).click();
+  await expect(page.getByLabel('Private session')).toBeChecked();
+  await page.getByLabel('Private session').uncheck();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.bar .private-mark')).toHaveCount(0);
+  // (The visit resumed where the song was left, at its end: it is heard again from the start.)
+  await page.goto(song);
+  await expect(page.locator('.play')).toHaveText('Play');
+  // (Listening is counted once the NAS has said this person has a history.)
+  await expect.poll(total).toBe(0);
+  await seekTo(page, 0);
+  await page.locator('.play').click();
+  await expect.poll(total, { timeout: 15_000 }).toBe(1);
+  nasCommand('user', 'remove', name);
+});

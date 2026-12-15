@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_SETTINGS, KEYS, cleanLyricScale, cleanName, loadOffsets, loadPlaylists, loadSession, loadSettings, saveOffset, savePlaylists, saveSession, saveSettings,
+  DEFAULT_SETTINGS, KEYS, cleanLyricScale, cleanName, loadOffsets, loadPlaylists, loadPrivateSession, savePrivateSession, loadSession, loadSettings, saveOffset, savePlaylists, saveSession, saveSettings,
   toSavedTrack, withMoved, withTracks, withoutTrack,
 } from './persist';
 import type { Playlist, SavedTrack, Store } from './persist';
@@ -185,5 +185,26 @@ describe('where the listener was', () => {
     expect(stored({ ...session, position: -4 })?.position).toBe(0);
     expect(stored({ ...session, source: { kind: 'playlist', id: 'p1' } })?.source).toEqual({ kind: 'playlist', id: 'p1' });
     expect(stored('nothing')).toBeNull();
+  });
+});
+
+describe('a private session', () => {
+  it('is off until it is turned on, and off again once turned off', () => {
+    const store = memory();
+    expect(loadPrivateSession(store)).toBe(false);
+    savePrivateSession(true, store);
+    expect(loadPrivateSession(store)).toBe(true);
+    savePrivateSession(false, store);
+    expect(loadPrivateSession(store)).toBe(false);
+    expect(Object.keys(store.data)).toEqual([]);
+  });
+
+  it('is off when what was kept is anything else, or nothing can be kept', () => {
+    expect(loadPrivateSession(memory({ 'taiko:private': 'yes' }))).toBe(false);
+    expect(loadPrivateSession(null)).toBe(false);
+    const broken: Store = { getItem: () => { throw new Error('no'); }, setItem: () => { throw new Error('no'); }, removeItem: () => { throw new Error('no'); } };
+    expect(loadPrivateSession(broken)).toBe(false);
+    expect(() => savePrivateSession(true, broken)).not.toThrow();
+    expect(() => savePrivateSession(true, null)).not.toThrow();
   });
 });

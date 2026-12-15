@@ -116,6 +116,39 @@ export function cleanLyricScale(value: unknown): number {
   return rounded >= 0.7 && rounded <= 2 ? rounded : 1;
 }
 
+/* ---------- A private session ---------- */
+
+const PRIVATE_KEY = 'taiko:private';
+
+function tabStore(): Store | null {
+  try {
+    return typeof sessionStorage === 'undefined' ? null : sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether this tab's listening is private (not counted in the history). Kept for the tab only, so it outlasts a
+ * reload and ends when the tab closes: it can't be left on by accident.
+ */
+export function loadPrivateSession(store: Store | null = tabStore()): boolean {
+  try {
+    return store?.getItem(PRIVATE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function savePrivateSession(on: boolean, store: Store | null = tabStore()): void {
+  try {
+    if (on) store?.setItem(PRIVATE_KEY, '1');
+    else store?.removeItem(PRIVATE_KEY);
+  } catch {
+    // Without storage the session is private until the page is left.
+  }
+}
+
 export function loadSettings(store: Store | null = browserStore()): Settings {
   const saved = read(KEYS.settings, store);
   if (!isObject(saved)) return { ...DEFAULT_SETTINGS };
