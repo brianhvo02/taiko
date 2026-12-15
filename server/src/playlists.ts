@@ -67,7 +67,10 @@ function withKept(stored: Playlist | undefined, sent: Playlist): Playlist {
 
 /** A playlist as it is kept: an empty description or folder (the listener cleared it) isn't kept at all. */
 function settled(playlist: Playlist): Playlist {
-  const { description, folder, ...rest } = playlist;
+  const { description: said, folder: filed, ...rest } = playlist;
+  // (Trimmed, so text that is only spaces and line breaks is none.)
+  const description = said?.trim();
+  const folder = filed?.trim();
   return { ...rest, ...(description ? { description } : {}), ...(folder ? { folder } : {}) };
 }
 
@@ -153,7 +156,9 @@ export class PlaylistStore {
     if (kept.length) {
       const owner = file.users[OWNER_ID] ?? { version: 0, playlists: [] };
       const taken = new Set(owner.playlists.map((playlist) => playlist.id));
-      file.users[OWNER_ID] = { version: owner.version + 1, playlists: [...owner.playlists, ...kept.filter((playlist) => !taken.has(playlist.id))] };
+      // (Without the folder each was filed under: that was the other user's filing, not the owner's.)
+      const passed = kept.filter((playlist) => !taken.has(playlist.id)).map(({ folder: _folder, ...playlist }) => playlist);
+      file.users[OWNER_ID] = { version: owner.version + 1, playlists: [...owner.playlists, ...passed] };
     }
     writeJsonAtomic(this.file, file);
     return kept.length;

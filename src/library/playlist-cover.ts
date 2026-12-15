@@ -11,7 +11,25 @@ import { albumPathOf } from './tracks';
  * list, or lists without a picture, is passed over.
  */
 export function playlistCovers(tracks: { id: string }[], albums: Pick<NasAlbum, 'path' | 'cover'>[]): string[] {
-  const covers = new Map(albums.map((album) => [album.path, album.cover]));
+  // Asked for at every drawing of a list of playlists: worked out once for the same songs and albums. (Both lists
+  // are replaced, never changed in place, when they change.)
+  const known = worked.get(tracks);
+  if (known?.albums === albums) return known.covers;
+  const covers = coversOf(tracks, albums);
+  worked.set(tracks, { albums, covers });
+  return covers;
+}
+
+type Albums = Pick<NasAlbum, 'path' | 'cover'>[];
+const worked = new WeakMap<object, { albums: Albums; covers: string[] }>();
+const byPath = new WeakMap<Albums, Map<string, string | null | undefined>>();
+
+function coversOf(tracks: { id: string }[], albums: Albums): string[] {
+  let covers = byPath.get(albums);
+  if (!covers) {
+    covers = new Map(albums.map((album) => [album.path, album.cover]));
+    byPath.set(albums, covers);
+  }
   const seen = new Set<string>();
   const found: string[] = [];
   for (const track of tracks) {

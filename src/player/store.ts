@@ -1599,12 +1599,14 @@ class PlayerStore {
    * Writes a playlist's name, description and folder. The two are always written, empty when the listener left
    * them so: the NAS takes a missing one for "unknown" and keeps what it had.
    */
-  setPlaylistDetails(id: string, details: { name: string; description: string; folder: string }): void {
-    if (!this.snapshot.playlistDetails) {
+  setPlaylistDetails(id: string, details: { name: string; description?: string; folder?: string }): void {
+    // A form that showed the name alone (the NAS wasn't known to keep the rest) changes the name alone.
+    const { description, folder } = details;
+    if (description === undefined || folder === undefined) {
       this.renamePlaylist(id, details.name);
       return;
     }
-    this.changePlaylist(id, (playlist) => ({ ...playlist, name: cleanName(details.name), description: cleanDescription(details.description), folder: cleanFolder(details.folder) }));
+    this.changePlaylist(id, (playlist) => ({ ...playlist, name: cleanName(details.name), description: cleanDescription(description), folder: cleanFolder(folder) }));
   }
 
   deletePlaylist(id: string): void {
@@ -2713,7 +2715,7 @@ class PlayerStore {
     if (!link) return;
     try {
       const pairing = await pair(link, deviceName);
-      this.set({ pairing, pendingPair: null, pairError: '', nasFolder: null, playlists: loadPlaylists(pairing.base), openPlaylist: null, user: pairing.user ?? null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, artist: null, songsTab: 'folders' });
+      this.set({ pairing, pendingPair: null, pairError: '', nasFolder: null, playlists: loadPlaylists(pairing.base), openPlaylist: null, user: pairing.user ?? null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, artist: null, songsTab: 'folders', playlistsShared: false, playlistDetails: false });
       void this.syncPlaylists().then(() => this.repointStored());
       void this.refreshUser();
       void this.loadShared();

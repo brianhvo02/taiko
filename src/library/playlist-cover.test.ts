@@ -23,6 +23,18 @@ describe('a playlist\'s cover', () => {
   });
 });
 
+describe('a playlist\'s cover, asked for again', () => {
+  it('is not worked out twice for the same songs and albums', () => {
+    const tracks = [song('Two'), song('One')];
+    const first = playlistCovers(tracks, albums);
+    expect(playlistCovers(tracks, albums)).toBe(first);
+    // Other songs, or a library read again, are worked out afresh.
+    expect(playlistCovers([...tracks], albums)).not.toBe(first);
+    expect(playlistCovers(tracks, [...albums])).not.toBe(first);
+    expect(playlistCovers(tracks, [{ path: 'Music/Midori Vale/Two', cover: 'cover/new' }])).toEqual(['cover/new']);
+  });
+});
+
 describe('playlists by folder', () => {
   const list = (name: string, folder?: string) => ({ name, ...(folder === undefined ? {} : { folder }) });
 

@@ -571,7 +571,7 @@ describe('users and their playlists', () => {
     const mine = [
       { id: 'secret', name: 'Just mine', tracks: [song('a')] },
       { id: 'open', name: 'For everyone', tracks: [song('b')], access: 'public', description: 'Anyone may play these', folder: 'Shared out' },
-      { id: 'ours', name: 'Road trip', tracks: [song('c')], access: 'collaborative', folder: 'Shared out' },
+      { id: 'ours', name: 'Road trip', tracks: [song('c')], access: 'collaborative', description: 'Add what you like', folder: 'Shared out' },
     ];
     expect((await home.call('PUT', 'playlists', { token: owner, body: { base: 0, playlists: mine } })).status).toBe(200);
     // Aki's own set is empty, and is theirs alone.
@@ -583,14 +583,14 @@ describe('users and their playlists', () => {
     const by = { id: 'owner', name: 'Owner' };
     expect((await home.call('GET', 'playlists/shared', { token: friend })).json()).toEqual({
       // With what it is for, but not the folder its owner files it under.
-      playlists: [kept({ id: 'open', name: 'For everyone', tracks: [song('b')], access: 'public', description: 'Anyone may play these', owner: by }), kept({ id: 'ours', name: 'Road trip', tracks: [song('c')], access: 'collaborative', owner: by })],
+      playlists: [kept({ id: 'open', name: 'For everyone', tracks: [song('b')], access: 'public', description: 'Anyone may play these', owner: by }), kept({ id: 'ours', name: 'Road trip', tracks: [song('c')], access: 'collaborative', description: 'Add what you like', owner: by })],
     });
     expect((await home.call('GET', 'playlists/shared', { token: owner })).json()).toEqual({ playlists: [] });
 
     // Aki may change the songs of the collaborative one, and of no other.
     const changed = await home.call('PUT', 'playlists/shared/owner/ours', { token: friend, body: { tracks: [song('c'), song('d')] } });
     expect(changed.status).toBe(200);
-    expect(changed.json()).toEqual(kept({ id: 'ours', name: 'Road trip', access: 'collaborative', tracks: [song('c'), song('d')], owner: by }));
+    expect(changed.json()).toEqual(kept({ id: 'ours', name: 'Road trip', access: 'collaborative', description: 'Add what you like', tracks: [song('c'), song('d')], owner: by }));
     expect((await home.call('PUT', 'playlists/shared/owner/open', { token: friend, body: { tracks: [] } })).json()).toEqual({ error: 'not-collaborative' });
     expect((await home.call('PUT', 'playlists/shared/owner/secret', { token: friend, body: { tracks: [] } })).status).toBe(404);
     expect((await home.call('PUT', 'playlists/shared/nobody/ours', { token: friend, body: { tracks: [] } })).status).toBe(404);
@@ -599,6 +599,8 @@ describe('users and their playlists', () => {
     const now = (await home.call('GET', 'playlists', { token: owner })).json<{ version: number; playlists: { id: string; tracks: unknown[] }[] }>();
     expect(now.version).toBe(2);
     expect(now.playlists.find((playlist) => playlist.id === 'ours')?.tracks).toHaveLength(2);
+    // A collaborator changes the songs and nothing else of it.
+    expect(now.playlists.find((playlist) => playlist.id === 'ours')).toMatchObject({ description: 'Add what you like', folder: 'Shared out' });
   });
 
   it('lets a device invite another device of its own user, a few times', async () => {

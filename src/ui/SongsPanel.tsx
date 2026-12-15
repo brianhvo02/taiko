@@ -157,7 +157,7 @@ function AppleLinkNote({ link }: { link: AppleLink }) {
 function PlaylistView({ snap, id, wanted, onChosen }: { snap: Snapshot; id: string; wanted: string; onChosen: () => void }) {
   const playlist = snap.playlists.find((candidate) => candidate.id === id);
   // The details as they are being typed, while the form is open.
-  const [editing, setEditing] = useState<{ name: string; description: string; folder: string } | null>(null);
+  const [editing, setEditing] = useState<{ name: string; description?: string; folder?: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
   // The song whose join with the one after it is being shaped.
   const [shaping, setShaping] = useState<number | null>(null);
@@ -185,7 +185,7 @@ function PlaylistView({ snap, id, wanted, onChosen }: { snap: Snapshot; id: stri
                 <span>Name</span>
                 <input type="text" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.currentTarget.value })} aria-label="Playlist name" maxLength={MAX_PLAYLIST_NAME} autoFocus />
               </label>
-              {snap.playlistDetails && (
+              {editing.description !== undefined && editing.folder !== undefined && (
                 <>
                   <label>
                     <span>Description</span>
@@ -216,7 +216,7 @@ function PlaylistView({ snap, id, wanted, onChosen }: { snap: Snapshot; id: stri
           ) : (
             <div className="actions">
               <button className="plain-button primary-button" type="button" disabled={!count} onClick={() => { void store.playPlaylist(id); onChosen(); }}>Play</button>
-              <button className="plain-button" type="button" onClick={() => setEditing({ name: playlist.name, description: playlist.description ?? '', folder: playlist.folder ?? '' })}>{snap.playlistDetails ? 'Edit details' : 'Rename'}</button>
+              <button className="plain-button" type="button" onClick={() => setEditing(snap.playlistDetails ? { name: playlist.name, description: playlist.description ?? '', folder: playlist.folder ?? '' } : { name: playlist.name })}>{snap.playlistDetails ? 'Edit details' : 'Rename'}</button>
               <button className="plain-button" type="button" onClick={() => setDeleting(true)}>Delete</button>
               <KeepButton snap={snap} at={playlistKey(id)} total={count} keep={() => void store.keepPlaylistOffline(id)} />
             </div>

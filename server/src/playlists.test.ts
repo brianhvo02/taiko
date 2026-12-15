@@ -179,6 +179,25 @@ describe('a description and a folder', () => {
     expect(send(cleared, { ...list('b'), description: '', folder: '' })[1]).toEqual({ ...list('b'), changedAt: FIRST });
   });
 
+  it('are kept trimmed, and nothing but spaces and line breaks is none at all', () => {
+    expect(send({ ...described, description: '  \n\n ', folder: '   ' })[0]).toEqual({ ...list('a', 'x', 'y'), changedAt: FIRST });
+    expect(send({ ...described, description: '\n For the first train \n\n', folder: ' Mornings ' })[0]).toMatchObject({ description: 'For the first train', folder: 'Mornings' });
+  });
+
+  it('are left alone when a collaborator changes the songs', () => {
+    send({ ...described, access: 'collaborative' });
+    expect(store.replaceTracks('owner', 'a', [song('z')])).toMatchObject({ description: 'For the late train', folder: 'Evenings' });
+    expect(store.of('owner').playlists[0]).toMatchObject({ description: 'For the late train', folder: 'Evenings', tracks: [song('z')] });
+  });
+
+  it('go with the last whole playlist sent when two devices change one before either syncs', () => {
+    // One device rewrites the description; the other, which still has the old one, then sends a reorder.
+    send({ ...described, description: 'Rewritten on the phone' });
+    const [last] = send({ ...list('a', 'y', 'x'), description: 'For the late train', folder: 'Evenings' });
+    expect(last).toMatchObject({ description: 'For the late train', folder: 'Evenings' });
+    expect(last.tracks.map((track) => track.id)).toEqual(['y', 'x']);
+  });
+
   it('do not move when the playlist last changed', () => {
     clock = new Date('2026-12-14T05:00:00.000Z');
     expect(send({ ...described, description: 'Another', folder: 'Elsewhere' })[0].changedAt).toBe(FIRST);
@@ -199,6 +218,7 @@ describe('a description and a folder', () => {
   it('pass to the owner with a shared playlist when its user is removed', () => {
     store.replace('guest', 0, [{ ...list('g', 'x'), access: 'public', description: 'Shared', folder: 'Theirs' }]);
     store.removeUser('guest');
-    expect(store.of('owner').playlists.find((playlist) => playlist.id === 'g')).toMatchObject({ description: 'Shared', folder: 'Theirs' });
+    // What it is for stays with it; the folder was the other user's filing, not the owner's.
+    expect(store.of('owner').playlists.find((playlist) => playlist.id === 'g')).toEqual({ ...list('g', 'x'), access: 'public', description: 'Shared', changedAt: FIRST });
   });
 });
