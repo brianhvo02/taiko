@@ -4,6 +4,7 @@ import { store } from '../player/store';
 import { AudioDebug, audioDebugOn } from './AudioDebug';
 import { FloatingLyrics, openFloatingWindow } from './FloatingLyrics';
 import { LyricsView } from './LyricsView';
+import { ShareLyrics } from './ShareLyrics';
 import { coverTint } from './tint';
 import { LyricsFromDialog } from './LyricsFromDialog';
 import { CatalogDialog } from './SearchBar';
@@ -71,7 +72,8 @@ export function App() {
       if (e.key === ' ' && !typing && tag !== 'BUTTON') { e.preventDefault(); store.toggle(); }
       // F puts the lyrics on the full screen, and takes them off it; Escape takes them off.
       if ((e.key === 'f' || e.key === 'F') && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) setWantFocus((on) => !on);
-      if (e.key === 'Escape') setWantFocus(false);
+      // (While lines are being chosen to share, Escape only ends the choosing.)
+      if (e.key === 'Escape' && !store.getSnapshot().choosingLines) setWantFocus(false);
       if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !typing) {
         e.preventDefault();
         store.seek(store.position() + (e.key === 'ArrowLeft' ? -5 : 5));
@@ -205,6 +207,7 @@ export function App() {
       )}
       {track && <TransportBar snap={snap} onFindSong={() => setCatalogOpen(true)} lyricsShown={lyricsShown && snap.song !== null} onFocus={() => setWantFocus(true)} floating={floating !== null} onFloat={() => void float()} />}
       {floating && <FloatingLyrics snap={snap} win={floating} onClosed={closeFloating} />}
+      {lyricsShown && <ShareLyrics snap={snap} />}
       {snap.lyricsFromFor && <LyricsFromDialog snap={snap} />}
       {catalogOpen && <CatalogDialog snap={snap} onClose={() => setCatalogOpen(false)} />}
 

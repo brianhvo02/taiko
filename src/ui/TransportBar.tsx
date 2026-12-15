@@ -171,6 +171,9 @@ export function TransportBar({ snap, onFindSong, lyricsShown, onFocus, floating,
               {snap.lyricsNames.length > 1 && (
                 <button className="plain-button" type="button" title="Save the combined lyrics as one file" onClick={() => store.downloadLyrics()}>Download lyrics</button>
               )}
+              {snap.song && (
+                <button className="plain-button" type="button" title="Choose lines of this song for a picture to save or share" onClick={() => { setOptionsOpen(false); store.startChoosingLines(); }}>Share lines</button>
+              )}
               <button className="plain-button" type="button" onClick={async () => store.addFiles(await pickFiles())}>Add lyrics or music</button>
               <button className="plain-button" type="button" onClick={() => { setOptionsOpen(false); onFindSong(); }}>Find this song in Apple Music</button>
               {snap.canCast && snap.pairing && (

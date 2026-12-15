@@ -355,6 +355,13 @@ test('lyrics with no timing are shown to read, and timed lyrics for the same son
   await page.getByRole('button', { name: 'Options' }).click();
   await expect(page.getByRole('group', { name: 'Lyric timing' })).toHaveCount(0);
   await expect(page.getByLabel('Press a line to go to it')).toHaveCount(0);
+  // They can still be chosen to share, and go back to being plain text afterwards.
+  await page.getByRole('button', { name: 'Share lines' }).click();
+  await lines.nth(1).click();
+  await expect(lines.nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('region', { name: 'Share lines' }).getByRole('button', { name: 'Cancel' }).click();
+  await expect(lines.nth(1)).toHaveAttribute('aria-disabled', 'true');
+  await page.getByRole('button', { name: 'Options' }).click();
 
   // A timed file for the same song takes its place, without a complaint about the untimed one.
   await pick(page, 'Add lyrics or music', [{ name: 'Harbour.lrc', content: lyrics.lrc }]);
@@ -482,4 +489,63 @@ test('a duet puts the second singer on the right, and backing vocals fill under 
   await expect.poll(async () => Number(await fill.evaluate((el) => (el as HTMLElement).style.getPropertyValue('--p'))), { timeout: 5000 }).toBeGreaterThan(0.5);
   expect(await shown(page)).toBeLessThan(7.5);
   await expect(lines.nth(0)).toHaveAttribute('data-state', 'active');
+});
+
+const chosenLines = (page: import('@playwright/test').Page): Promise<number[]> =>
+  page.evaluate(() => (window as unknown as { taikoStore: { getSnapshot(): { chosenLines: number[] } } }).taikoStore.getSnapshot().chosenLines);
+
+test('lines can be chosen to share, five at most', async ({ page }) => {
+  await pick(page, 'Choose files', [lanterns(), { name: 'Lanterns.ttml', content: duetLyrics }, harbour()]);
+  const lines = page.locator('.lyrics .line');
+  await expect(lines).toHaveCount(8);
+  // Even with presses on a line switched off, a line can be chosen.
+  await page.getByRole('button', { name: 'Options' }).click();
+  await page.getByLabel('Press a line to go to it').uncheck();
+  await page.getByRole('button', { name: 'Share lines' }).click();
+  await expect(page.getByLabel('Press a line to go to it')).toHaveCount(0);
+
+  const bar = page.getByRole('region', { name: 'Share lines' });
+  await expect(bar).toContainText('Choose up to 5 lines');
+  await expect(bar.getByRole('button', { name: 'Make picture' })).toBeDisabled();
+
+  // Choosing a line marks it and doesn't move the song; pressing it again lets it go.
+  await lines.nth(3).click();
+  await expect(lines.nth(3)).toHaveAttribute('aria-pressed', 'true');
+  await expect(bar).toContainText('1 line chosen');
+  await expect(bar.getByRole('button', { name: 'Make picture' })).toBeEnabled();
+  expect(await shown(page)).toBeLessThan(5);
+  await lines.nth(3).click();
+  await expect(lines.nth(3)).toHaveAttribute('aria-pressed', 'false');
+  await expect(bar).toContainText('Choose up to 5 lines');
+
+  // Five at most: a sixth press changes nothing.
+  for (const index of [6, 2, 3, 4, 5]) await lines.nth(index).click();
+  await expect(bar).toContainText('5 lines chosen, the most a picture holds');
+  await lines.nth(7).click();
+  await expect(lines.nth(7)).toHaveAttribute('aria-pressed', 'false');
+  expect(await chosenLines(page)).toEqual([2, 3, 4, 5, 6]);
+
+  // Cancel leaves choosing, and so does Escape.
+  await bar.getByRole('button', { name: 'Cancel' }).click();
+  await expect(bar).toHaveCount(0);
+  await expect(page.locator('.lyrics .line[aria-pressed]')).toHaveCount(0);
+  expect(await chosenLines(page)).toEqual([]);
+  await page.getByRole('button', { name: 'Options' }).click();
+  await page.getByLabel('Press a line to go to it').check();
+  await page.getByRole('button', { name: 'Share lines' }).click();
+  await lines.nth(2).click();
+  await page.keyboard.press('Escape');
+  await expect(bar).toHaveCount(0);
+  // A press moves the song again.
+  await lines.nth(2).click();
+  await expect.poll(() => shown(page)).toBeGreaterThan(13);
+
+  // Another song ends the choosing, and nothing chosen survives into it.
+  await page.getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('button', { name: 'Share lines' }).click();
+  await lines.nth(1).click();
+  expect(await chosenLines(page)).toEqual([1]);
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(bar).toHaveCount(0);
+  expect(await chosenLines(page)).toEqual([]);
 });

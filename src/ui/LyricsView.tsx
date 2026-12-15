@@ -85,6 +85,7 @@ export function LyricsView({ song }: { song: Song }) {
       const holder = document.createElement('div');
       holder.className = 'lines';
       for (const line of part.lines) {
+        const index = lines.length;
         const el = document.createElement('button');
         el.type = 'button';
         el.className = 'line';
@@ -114,6 +115,7 @@ export function LyricsView({ song }: { song: Song }) {
           el.append(behind);
         }
         el.addEventListener('click', () => {
+          if (choosing) return store.toggleChosenLine(index);
           if (!store.getSnapshot().seekOnLine || !song.timed) return;
           store.seek(line.begin + store.getSnapshot().offset);
           holdUntil = 0;
@@ -126,6 +128,33 @@ export function LyricsView({ song }: { song: Song }) {
     }
 
     root.classList.toggle('has-furigana', anyRuby);
+
+    // Choosing lines to share: a press chooses a line instead of moving the song, whatever the setting says, and the
+    // lyrics stop following the song. Only on the page: the floating window has no room for it.
+    const onPage = root.ownerDocument === document;
+    let choosing = false;
+    let chosen: number[] | null = null;
+    /** Brings the lines in step with the store's choosing. True when choosing began or ended. */
+    const followChoosing = (): boolean => {
+      const settings = store.getSnapshot();
+      const now = onPage && settings.choosingLines;
+      if (now === choosing && (!now || settings.chosenLines === chosen)) return false;
+      const turned = now !== choosing;
+      choosing = now;
+      chosen = now ? settings.chosenLines : null;
+      root.classList.toggle('choosing', now);
+      lines.forEach((line, at) => {
+        if (now) line.el.setAttribute('aria-pressed', String(settings.chosenLines.includes(at)));
+        else line.el.removeAttribute('aria-pressed');
+      });
+      return turned;
+    };
+    const pressableLines = (pressable: boolean) => {
+      for (const line of lines) {
+        line.el.tabIndex = pressable ? 0 : -1;
+        line.el.setAttribute('aria-disabled', String(!pressable));
+      }
+    };
     // Two or more singers: each side's lines keep to their own edge.
     root.classList.toggle('duet', song.hasSides);
 
@@ -134,12 +163,24 @@ export function LyricsView({ song }: { song: Song }) {
       root.classList.add('still', 'untimed');
       for (const line of lines) {
         line.el.dataset.state = 'active';
-        line.el.tabIndex = -1;
-        line.el.setAttribute('aria-disabled', 'true');
         for (const word of line.words) word.el.style.setProperty('--p', '1');
       }
+      pressableLines(false);
       win.scrollTo(0, 0);
-      return () => root.classList.remove('still', 'untimed');
+      // Nothing follows the song, but the lines can still be chosen to share.
+      let upkeep = 0;
+      const keep = () => {
+        if (followChoosing()) {
+          root.classList.toggle('still', !choosing);
+          pressableLines(choosing);
+        }
+        upkeep = win.requestAnimationFrame(keep);
+      };
+      upkeep = win.requestAnimationFrame(keep);
+      return () => {
+        win.cancelAnimationFrame(upkeep);
+        root.classList.remove('still', 'untimed', 'choosing', 'duet');
+      };
     }
 
     const reducedMotion = win.matchMedia('(prefers-reduced-motion: reduce)');
@@ -148,6 +189,7 @@ export function LyricsView({ song }: { song: Song }) {
     let shown = -1;
     // Whether a press on a line moves the song there. When it doesn't, the lines stop looking and acting like buttons.
     let pressable = true;
+    let wasPressable = true;
     let holdUntil = 0;
     let frame = 0;
     // Following the song pauses for a moment when the listener scrolls by hand.
@@ -165,13 +207,12 @@ export function LyricsView({ song }: { song: Song }) {
       const t = store.position() - settings.offset;
       // Word by word when the words are timed, or when the listener asked for line-timed lyrics to be swept too.
       const sweep = song.wordTimed || settings.sweepLines;
-      if (settings.seekOnLine !== pressable) {
-        pressable = settings.seekOnLine;
+      followChoosing();
+      pressable = settings.seekOnLine || choosing;
+      if (pressable !== wasPressable) {
+        wasPressable = pressable;
         root.classList.toggle('still', !pressable);
-        for (const line of lines) {
-          line.el.tabIndex = pressable ? 0 : -1;
-          line.el.setAttribute('aria-disabled', String(!pressable));
-        }
+        pressableLines(pressable);
       }
       // A seek means the listener wants to be where the song is: follow it again.
       if (store.seekCount !== seeks) { seeks = store.seekCount; holdUntil = 0; }
@@ -190,7 +231,7 @@ export function LyricsView({ song }: { song: Song }) {
       }
       if (current !== shown) {
         shown = current;
-        if (current >= 0 && performance.now() >= holdUntil) {
+        if (current >= 0 && performance.now() >= holdUntil && !choosing) {
           lines[current].el.scrollIntoView({ block: narrow.matches ? 'start' : 'center',behavior: reducedMotion.matches ? 'auto' : 'smooth' });
         }
       }
@@ -204,6 +245,7 @@ export function LyricsView({ song }: { song: Song }) {
       win.removeEventListener('wheel', hold);
       win.removeEventListener('touchmove', hold);
       win.removeEventListener('keydown', onKey);
+      root.classList.remove('choosing', 'duet');
     };
   }, [song]);
 

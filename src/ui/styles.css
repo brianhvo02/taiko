@@ -316,6 +316,10 @@ ruby { ruby-position: over; }
   transition: opacity .5s;
 }
 .line[data-state="past"] { opacity: .38; }
+/* Choosing lines to share: every line can be pressed, and a chosen one is marked in brass along its own edge. */
+.lyrics.choosing .line { cursor: pointer; opacity: .6; padding-inline: .5em; border-inline-start: 3px solid transparent; }
+.lyrics.choosing .line[data-side="end"] { border-inline-start: 0; border-inline-end: 3px solid transparent; }
+.lyrics.choosing .line[aria-pressed="true"] { opacity: 1; border-color: var(--brass); }
 /* A duet: the first singer's lines keep to the left, another singer's to the right, neither running the whole measure. */
 .line[data-side="end"] { text-align: right; }
 .lyrics.duet .line { width: 88%; }
@@ -348,6 +352,25 @@ ruby { ruby-position: over; }
 }
 .no-lyrics h1 { font-family: var(--lyric-face); font-weight: 700; font-size: clamp(2rem, 1.2rem + 3.6vw, 3.5rem); line-height: 1.2; text-wrap: balance; }
 .no-lyrics p { color: var(--quiet); }
+/* The bar shown while lines are chosen to share: above the transport, or at the foot of the full-screen lyrics. */
+.share-bar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--bar-height) + 1.25rem);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .75rem;
+  max-width: calc(100% - 2 * var(--gutter));
+  padding: .6rem .9rem;
+  background: var(--night-raised, var(--night));
+  border: 1px solid var(--brass);
+}
+.share-count { margin: 0; font-family: var(--ui-face); }
+
 .toast {
   position: fixed;
   left: var(--gutter);
@@ -506,6 +529,7 @@ ruby { ruby-position: over; }
 .focus .bar { opacity: 0; pointer-events: none; transition: opacity .4s; }
 .focus.awake .bar, .focus.awake .focus-head, .focus .bar:focus-within, .focus-head:focus-within { opacity: 1; pointer-events: auto; }
 .focus .toast { display: none; }
+.focus .share-bar { bottom: 1.25rem; }
 @media (prefers-reduced-motion: reduce) { .focus-ground, .focus-head, .focus .bar { transition: none; } }
 /* The lyrics in a small window of their own: the song's name, then the lyrics, sized for a glance. */
 body.floating { margin: 0; background: var(--night); color: var(--hide); }

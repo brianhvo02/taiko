@@ -135,6 +135,10 @@ export interface Snapshot {
   songsOpen: boolean;
   /** The song whose lyrics are being chosen from another song, while that dialog is open. */
   lyricsFromFor: Track | null;
+  /** Whether the listener is choosing lines of the open song to share (see ui/ShareLyrics.tsx). */
+  choosingLines: boolean;
+  /** The lines chosen so far: their places among the song's lines, in the song's order. A new array at each change. */
+  chosenLines: number[];
   /** Which of the panel's lists is showing. */
   songsTab: SongsTab;
   /** Where the queue came from: this device's songs, a NAS folder, or a playlist. */
@@ -216,6 +220,9 @@ const NAS_MESSAGES: Record<string, string> = {
 /** The pairing the page started with. */
 const START_PAIRING = loadPairing();
 
+/** The most lines a shared picture holds. */
+export const MAX_CHOSEN_LINES = 5;
+
 class PlayerStore {
   /** The two players a song can sound from; one plays, the other waits for a crossfade (mixer.ts). */
   private readonly decks = new Decks();
@@ -233,7 +240,7 @@ class PlayerStore {
     tracks: [], queue: [], currentId: null, currentTrack: null, song: null, lyricsLoading: false, lyricsNames: [], songInfo: null, usInfo: null,
     playing: false, duration: 0, offset: 0, ...loadSettings(), notice: '',
     view: 'library', page: { kind: 'home' }, library: { state: 'idle', albums: [], scanning: false }, album: null, libraryQuery: '', searchTracks: [],
-    pairing: START_PAIRING, nasState: 'idle', nasFolder: null, songsOpen: false, lyricsFromFor: null, songsTab: START_PAIRING ? 'folders' : 'device', source: { kind: 'device' },
+    pairing: START_PAIRING, nasState: 'idle', nasFolder: null, songsOpen: false, lyricsFromFor: null, choosingLines: false, chosenLines: [], songsTab: START_PAIRING ? 'folders' : 'device', source: { kind: 'device' },
     playlists: START_PAIRING ? loadPlaylists(START_PAIRING.base) : [], openPlaylist: null, playlistsShared: false, user: START_PAIRING?.user ?? null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, offline: { sets: [], ids: [], busy: null, use: null }, devices: [], live: false, rooms: [], sharing: false, listeners: 0, joined: null, volume: loadVolume(), muted: false, canSetVolume: volumeCanBeSet(), mixing: false, canMix: mixerPossible(), canGapless: enginePossible(), canCast: castPossible(), casting: '', canAirplay: false, pendingPair: null, pairError: '',
   };
   private listeners = new Set<() => void>();
@@ -450,8 +457,28 @@ class PlayerStore {
   getSnapshot = (): Snapshot => this.snapshot;
 
   private set(patch: Partial<Snapshot>): void {
-    this.snapshot = { ...this.snapshot, ...patch };
+    // Chosen lines are lines of one song's lyrics: when those change, the choosing is over.
+    const lyricsChanged = 'song' in patch && patch.song !== this.snapshot.song && this.snapshot.choosingLines;
+    this.snapshot = { ...this.snapshot, ...patch, ...(lyricsChanged ? { choosingLines: false, chosenLines: [] } : {}) };
     for (const listener of this.listeners) listener();
+  }
+
+  /** Starts choosing lines of the open song's lyrics to share, with none chosen. */
+  startChoosingLines(): void {
+    if (!this.snapshot.song) return;
+    this.set({ choosingLines: true, chosenLines: [], view: 'lyrics' });
+  }
+
+  /** Chooses a line, or lets go of one already chosen. Past `MAX_CHOSEN_LINES`, nothing more is chosen. */
+  toggleChosenLine(index: number): void {
+    const { choosingLines, chosenLines } = this.snapshot;
+    if (!choosingLines) return;
+    if (chosenLines.includes(index)) this.set({ chosenLines: chosenLines.filter((chosen) => chosen !== index) });
+    else if (chosenLines.length < MAX_CHOSEN_LINES) this.set({ chosenLines: [...chosenLines, index].sort((a, b) => a - b) });
+  }
+
+  stopChoosingLines(): void {
+    if (this.snapshot.choosingLines) this.set({ choosingLines: false, chosenLines: [] });
   }
 
   private current(): Track | null {
