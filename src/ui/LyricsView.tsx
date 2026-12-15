@@ -89,17 +89,29 @@ export function LyricsView({ song }: { song: Song }) {
         el.type = 'button';
         el.className = 'line';
         el.dataset.state = 'future';
+        el.dataset.side = line.side;
         const words: TimedWord[] = [];
         const ruby = furiganaForLine(line.original, line.roman, { trustN });
         if (ruby.some(Boolean)) anyRuby = true;
-        el.append(row('original', line.original, words, song.language, ruby));
-        if (line.roman) el.append(row('roman', line.roman, words, ''));
+        // A line that is only backing vocals has no row of its own.
+        if (line.original.length) el.append(row('original', line.original, words, song.language, ruby));
+        if (line.roman?.length) el.append(row('roman', line.roman, words, ''));
         if (line.translation) {
           const sentence = document.createElement('span');
           sentence.className = 'translation';
           sentence.textContent = line.translation;
           if (song.translationLanguage) sentence.lang = song.translationLanguage;
           el.append(sentence);
+        }
+        // Backing vocals: a smaller row under the line, filled on its own timing by the same loop.
+        if (line.background) {
+          const behind = document.createElement('span');
+          behind.className = 'bg';
+          const behindRuby = furiganaForLine(line.background.original, line.background.roman, { trustN });
+          if (behindRuby.some(Boolean)) anyRuby = true;
+          behind.append(row('original', line.background.original, words, song.language, behindRuby));
+          if (line.background.roman) behind.append(row('roman', line.background.roman, words, ''));
+          el.append(behind);
         }
         el.addEventListener('click', () => {
           if (!store.getSnapshot().seekOnLine || !song.timed) return;
@@ -114,6 +126,8 @@ export function LyricsView({ song }: { song: Song }) {
     }
 
     root.classList.toggle('has-furigana', anyRuby);
+    // Two or more singers: each side's lines keep to their own edge.
+    root.classList.toggle('duet', song.hasSides);
 
     // Lyrics with no timing are simply there to read: every line lit, none of them a button, nothing following the song.
     if (!song.timed) {

@@ -6,6 +6,10 @@ There are two channels. **Stable** is <https://taiko-player.pages.dev>; it chang
 
 ## Unreleased
 
+### Added
+
+- **Duets and backing vocals:** when a lyrics file says who sings each line, the second singer's lines sit on the right, and backing vocals show smaller under their line, filling as they are sung.
+
 ## 1.0.0 — 2026-12-14
 
 The first numbered version. Everything Taiko does at 1.0.0, by area:

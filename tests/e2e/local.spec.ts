@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { lyrics, toneFlac } from './fixtures.ts';
+import { duetLyrics, lyrics, toneFlac } from './fixtures.ts';
 import { mockCatalog, pick, seekTo, shown } from './helpers.ts';
 
 const lanterns = () => ({ name: 'Lanterns.flac', content: toneFlac({ seconds: 50, title: 'Tagged Lanterns', artist: 'Midori Vale', album: 'Night Market', track: 1 }) });
@@ -48,6 +48,10 @@ test('plays a song with lyrics combined from three versions and named by the cat
   await expect(page.locator('.lyrics .roman')).toHaveCount(3);
   await expect(page.locator('.lyrics .translation')).toHaveCount(3);
   await expect(page.locator('.part-name')).toHaveText(['Verse', 'Chorus']);
+  // One singer, no backing vocals: nothing is set to the right and no smaller row is drawn.
+  await expect(page.locator('.lyrics .bg')).toHaveCount(0);
+  await expect(page.locator('.lyrics')).not.toHaveClass(/duet/);
+  await expect(lines.nth(0)).toHaveAttribute('data-side', 'start');
   // These lyrics time each word, so there is nothing to say about their timing, and nothing to switch.
   await expect(page.getByText('These lyrics are timed by line, not by word')).toHaveCount(0);
   await page.getByRole('button', { name: 'Options' }).click();
@@ -449,4 +453,33 @@ test('the lyrics can be made larger and smaller, and the size is kept', async ({
   while (await smaller.isEnabled()) await smaller.click();
   await expect(percent).toHaveText('70%');
   expect(await size()).toBeCloseTo(usual * 0.7, 0);
+});
+
+test('a duet puts the second singer on the right, and backing vocals fill under their line', async ({ page }) => {
+  await pick(page, 'Choose files', [lanterns(), { name: 'Lanterns.ttml', content: duetLyrics }]);
+  const lines = page.locator('.lyrics .line');
+  await expect(lines).toHaveCount(8);
+  await expect(page.locator('.lyrics')).toHaveClass(/duet/);
+  await expect(lines.nth(0)).toHaveAttribute('data-side', 'start');
+  await expect(lines.nth(1)).toHaveAttribute('data-side', 'end');
+  const align = (index: number) => lines.nth(index).evaluate((el) => getComputedStyle(el).textAlign);
+  expect(['left', 'start']).toContain(await align(0));
+  expect(['right', 'end']).toContain(await align(1));
+
+  // The backing vocals have a row of their own under the line, smaller than it, with their romanization.
+  // (The line's own row carries furigana, so its text is more than its words.)
+  await expect(lines.nth(0).locator('> .original')).toContainText('灯籠');
+  await expect(lines.nth(0).locator('> .original')).not.toContainText('ああ');
+  await expect(lines.nth(0).locator('.bg .original')).toHaveText('(ああ)');
+  await expect(lines.nth(0).locator('.bg .roman')).toHaveText('(aa)');
+  const size = (selector: string) => lines.nth(0).locator(selector).evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(await size('.bg .original')).toBeLessThan(await size(':scope > .original'));
+
+  // They fill on their own timing, and the line stays lit until they are over.
+  await seekTo(page, 6.3);
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  const fill = lines.nth(0).locator('.bg .original .w');
+  await expect.poll(async () => Number(await fill.evaluate((el) => (el as HTMLElement).style.getPropertyValue('--p'))), { timeout: 5000 }).toBeGreaterThan(0.5);
+  expect(await shown(page)).toBeLessThan(7.5);
+  await expect(lines.nth(0)).toHaveAttribute('data-state', 'active');
 });

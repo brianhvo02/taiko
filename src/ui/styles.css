@@ -316,6 +316,14 @@ ruby { ruby-position: over; }
   transition: opacity .5s;
 }
 .line[data-state="past"] { opacity: .38; }
+/* A duet: the first singer's lines keep to the left, another singer's to the right, neither running the whole measure. */
+.line[data-side="end"] { text-align: right; }
+.lyrics.duet .line { width: 88%; }
+.lyrics.duet .line[data-side="end"] { margin-left: auto; }
+/* Backing vocals: under the line they are sung with, smaller, filling as they are sung. */
+.bg { font-size: .66em; margin-top: .35em; }
+.line > .bg > span { display: block; }
+.bg .roman { font-size: max(.6em, .875rem); }
 @media (hover: hover) { .lyrics:not(.still) .line:hover { opacity: 1; } }
 /* Lines that a press doesn't move the song to are plain text. */
 .lyrics.still .line { cursor: default; }

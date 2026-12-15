@@ -150,6 +150,22 @@ export const lyrics = {
   lrc: '[00:02.00]Paper lanterns\n[00:06.00]Crossing the night\n[00:30.00]See you tomorrow\n[00:38.00]\n',
 };
 
+/**
+ * A made-up duet: two people sing in turn, the first with a backing vocal that outlasts its line, then six more
+ * lines from the first singer (so there are more lines than a shared picture holds).
+ */
+export const duetLyrics = HEAD_OPEN.replace('<ttm:agent type="person" xml:id="v1"/>', '<ttm:agent type="person" xml:id="v1"/><ttm:agent type="person" xml:id="v2"/>')
+  + '<translations/><transliterations><transliteration xml:lang="ja-Latn">'
+  + `<text for="D1">${span('2.000', '4.000', 'kami no')} ${span('4.000', '6.000', 'tourou')} <span xmlns="http://www.w3.org/ns/ttml" ttm:role="x-bg">${span('5.000', '7.500', '(aa)')}</span></text>`
+  + `<text for="D2">${span('8.000', '10.000', 'yoru o')} ${span('10.000', '12.000', 'wataru')}</text>`
+  + '</transliteration></transliterations>' + HEAD_CLOSE
+  + '<body dur="0:50.000"><div begin="2.000" end="12.000" itunes:songPart="Verse">'
+  + '<p begin="2.000" end="6.000" itunes:key="D1" ttm:agent="v1"><span begin="2.000" end="4.000">紙の</span><span begin="4.000" end="6.000">灯籠</span><span ttm:role="x-bg"><span begin="5.000" end="7.500">(ああ)</span></span></p>'
+  + '<p begin="8.000" end="12.000" itunes:key="D2" ttm:agent="v2"><span begin="8.000" end="10.000">夜を</span> <span begin="10.000" end="12.000">渡る</span></p>'
+  + '</div><div begin="14.000" end="38.000" itunes:songPart="Chorus">'
+  + [14, 18, 22, 26, 30, 34].map((at, i) => `<p begin="${at}.000" end="${at + 4}.000" itunes:key="D${i + 3}" ttm:agent="v1"><span begin="${at}.000" end="${at + 4}.000">また明日 ${i + 1}</span></p>`).join('')
+  + '</div></body></tt>';
+
 /** What Apple's catalog says about the made-up song, per storefront. */
 export const catalog: Record<string, unknown> = {
   jp: { kind: 'song', trackId: Number(SONG_ID), trackName: '紙の灯籠', artistName: 'Midori Vale', collectionName: '夜市', trackTimeMillis: 50000, trackViewUrl: 'https://music.apple.com/jp/album/x/1?i=9900112233' },
