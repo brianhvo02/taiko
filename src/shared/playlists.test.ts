@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_MISSING_LISTED, NEVER_SYNCED, acceptPlaylists, noteChanges, reconcile, toAppleLink, toPlaylists, toSavedTrack, withStaleCopy, withoutLostTransitions } from './playlists';
+import { MAX_MISSING_LISTED, MAX_PLAYLIST_DESCRIPTION, NEVER_SYNCED, acceptPlaylists, noteChanges, reconcile, toAppleLink, toPlaylists, toSavedTrack, withStaleCopy, withoutLostTransitions } from './playlists';
 import type { Playlist } from './playlists';
 
 const song = (id: string) => ({ id, title: id, artist: '', album: '', trackNumber: null, discNumber: null, durationSeconds: null });
@@ -174,5 +174,42 @@ describe('a stale copy of a linked playlist', () => {
   it('keeps that a link has ended only when it says so', () => {
     expect(toAppleLink({ id: 'p.abc', rev: 5, ended: true })).toEqual({ id: 'p.abc', rev: 5, missing: [], missingCount: 0, ended: true });
     expect(toAppleLink({ id: 'p.abc', rev: 5, ended: 'yes' })).not.toHaveProperty('ended');
+  });
+});
+
+describe('a description and a folder', () => {
+  const linked = (rev: number, ...songs: string[]): Playlist => ({ ...list('a', ...songs), apple: { id: 'p.abc', rev, missing: [], missingCount: 0 } });
+
+  it('are kept with the playlist, an empty one too, and dropped when they are not text', () => {
+    const [kept] = toPlaylists([{ ...list('a', 'x'), description: 'For the\nlate train <b>home</b>', folder: 'Evenings' }]);
+    expect(kept).toEqual({ ...list('a', 'x'), description: 'For the\nlate train <b>home</b>', folder: 'Evenings' });
+    // Empty means "cleared", which a device has to be able to tell the NAS.
+    expect(toPlaylists([{ ...list('a'), description: '', folder: '' }])).toEqual([{ ...list('a'), description: '', folder: '' }]);
+    expect(toPlaylists([{ ...list('a'), description: 7, folder: ['x'] }])).toEqual([list('a')]);
+    expect(toPlaylists([list('a')])).toEqual([list('a')]);
+  });
+
+  it('are refused when too long', () => {
+    expect(MAX_PLAYLIST_DESCRIPTION).toBe(300);
+    expect(acceptPlaylists([{ ...list('a'), description: 'd'.repeat(300), folder: 'f'.repeat(80) }])).toHaveLength(1);
+    expect(acceptPlaylists([{ ...list('a'), description: 'd'.repeat(301) }])).toBeNull();
+    expect(acceptPlaylists([{ ...list('a'), folder: 'f'.repeat(81) }])).toBeNull();
+  });
+
+  it('go to the NAS with a playlist changed here, and come from it with one that was not', () => {
+    const mine = { ...list('a', 'x'), description: 'Mine', folder: 'Evenings' };
+    const theirs = { ...list('a', 'x'), description: 'Theirs' };
+    expect(reconcile([mine], [theirs], { version: 3, dirty: ['a'], deleted: [] })).toEqual({ playlists: [mine], push: true });
+    expect(reconcile([mine], [theirs], { version: 3, dirty: [], deleted: [] })).toEqual({ playlists: [theirs], push: false });
+    // Cleared here: the empty text goes up, so the NAS knows it was cleared and not just unknown.
+    expect(reconcile([{ ...list('a', 'x'), description: '' }], [theirs], { version: 3, dirty: ['a'], deleted: [] }).playlists).toEqual([{ ...list('a', 'x'), description: '' }]);
+  });
+
+  it('are the device\'s on a stale copy of a linked playlist when the device has them, else the NAS\'s', () => {
+    const nas = { ...linked(4, 'a', 'b'), description: 'On the NAS', folder: 'Synced' };
+    expect(withStaleCopy(nas, linked(3, 'a'))).toEqual(nas);
+    expect(withStaleCopy(nas, { ...linked(3, 'a'), description: 'Typed here' })).toEqual({ ...nas, description: 'Typed here' });
+    expect(withStaleCopy(nas, { ...linked(3, 'a'), description: '', folder: '' })).toEqual({ ...nas, description: '', folder: '' });
+    expect(withStaleCopy(linked(4, 'a'), { ...linked(3, 'a'), folder: 'Evenings' })).toEqual({ ...linked(4, 'a'), folder: 'Evenings' });
   });
 });

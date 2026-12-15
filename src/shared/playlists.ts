@@ -61,6 +61,15 @@ export interface Playlist {
   id: string;
   name: string;
   tracks: SavedTrack[];
+  /**
+   * What the playlist is for, in the listener's words (line breaks allowed), and the name of the folder it is filed
+   * under (one level: a name, not a path). For both, a missing key and an empty text are different things on the
+   * way to the NAS: missing means the sender doesn't know the field, and the NAS keeps what it has (so an older
+   * player, or the Apple Music sync, can't erase it); empty means the listener cleared it. The NAS never keeps or
+   * returns an empty one.
+   */
+  description?: string;
+  folder?: string;
   access?: PlaylistAccess;
   /** The joins the listener has shaped, by `transitionKey`. Every other join is as the player's settings say. */
   transitions?: Record<string, Transition>;
@@ -126,6 +135,8 @@ export function withStaleCopy(nas: Playlist, device: Playlist): Playlist {
     tracks: [...nas.tracks, ...device.tracks.filter((track) => !has.has(track.id))],
     ...(device.access ? { access: device.access } : {}),
     ...(device.transitions ? { transitions: device.transitions } : {}),
+    ...(device.description !== undefined ? { description: device.description } : {}),
+    ...(device.folder !== undefined ? { folder: device.folder } : {}),
   });
 }
 
@@ -139,6 +150,7 @@ export interface SharedPlaylist extends Playlist {
 export const MAX_PLAYLISTS = 500;
 export const MAX_PLAYLIST_TRACKS = 5000;
 export const MAX_PLAYLIST_NAME = 80;
+export const MAX_PLAYLIST_DESCRIPTION = 300;
 const MAX_ID = 2000;
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -175,7 +187,11 @@ export function toPlaylists(value: unknown): Playlist[] {
     const transitions = toTransitions(entry.transitions);
     const apple = toAppleLink(entry.apple);
     const changedAt = typeof entry.changedAt === 'string' && Number.isFinite(Date.parse(entry.changedAt)) ? entry.changedAt : null;
-    return [{ id: entry.id, name: entry.name, tracks: toSavedTracks(entry.tracks), ...access, ...(transitions ? { transitions } : {}), ...(apple ? { apple } : {}), ...(changedAt ? { changedAt } : {}) }];
+    const details: Pick<Playlist, 'description' | 'folder'> = {
+      ...(typeof entry.description === 'string' ? { description: entry.description } : {}),
+      ...(typeof entry.folder === 'string' ? { folder: entry.folder } : {}),
+    };
+    return [{ id: entry.id, name: entry.name, tracks: toSavedTracks(entry.tracks), ...details, ...access, ...(transitions ? { transitions } : {}), ...(apple ? { apple } : {}), ...(changedAt ? { changedAt } : {}) }];
   });
 }
 
@@ -190,6 +206,7 @@ export function acceptPlaylists(value: unknown): Playlist[] | null {
   const long = (s: string | undefined, max: number) => (s?.length ?? 0) > max;
   for (const playlist of playlists) {
     if (long(playlist.id, MAX_ID) || long(playlist.name, MAX_PLAYLIST_NAME) || playlist.tracks.length > MAX_PLAYLIST_TRACKS) return null;
+    if (long(playlist.description, MAX_PLAYLIST_DESCRIPTION) || long(playlist.folder, MAX_PLAYLIST_NAME)) return null;
     if (playlist.tracks.some((track) => Object.values(track).some((field) => typeof field === 'string' && field.length > MAX_ID))) return null;
   }
   return playlists;

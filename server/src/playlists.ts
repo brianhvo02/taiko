@@ -53,6 +53,24 @@ function stamped(stored: Playlist | undefined, playlist: Playlist, now: string):
   return stored.changedAt ? { ...rest, changedAt: stored.changedAt } : rest;
 }
 
+/**
+ * A sent playlist with the description and folder the sender didn't mention: a missing key means the sender
+ * doesn't know the field (an older player, the Apple Music sync), so what is stored stays.
+ */
+function withKept(stored: Playlist | undefined, sent: Playlist): Playlist {
+  return {
+    ...sent,
+    ...(sent.description === undefined && stored?.description ? { description: stored.description } : {}),
+    ...(sent.folder === undefined && stored?.folder ? { folder: stored.folder } : {}),
+  };
+}
+
+/** A playlist as it is kept: an empty description or folder (the listener cleared it) isn't kept at all. */
+function settled(playlist: Playlist): Playlist {
+  const { description, folder, ...rest } = playlist;
+  return { ...rest, ...(description ? { description } : {}), ...(folder ? { folder } : {}) };
+}
+
 /** A playlist a device sent, as it may replace the stored one (see the guard on linked playlists above). */
 function guarded(stored: Playlist | undefined, sent: Playlist): Playlist {
   const { apple, ...unlinked } = sent;
@@ -97,7 +115,7 @@ export class PlaylistStore {
     if (current.version !== base) return null;
     const stored = new Map(current.playlists.map((playlist) => [playlist.id, playlist]));
     const now = this.now().toISOString();
-    file.users[userId] = { version: current.version + 1, playlists: playlists.map((playlist) => stamped(stored.get(playlist.id), guarded(stored.get(playlist.id), playlist), now)) };
+    file.users[userId] = { version: current.version + 1, playlists: playlists.map((playlist) => settled(stamped(stored.get(playlist.id), guarded(stored.get(playlist.id), withKept(stored.get(playlist.id), playlist)), now))) };
     writeJsonAtomic(this.file, file);
     return file.users[userId];
   }

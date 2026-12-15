@@ -73,6 +73,11 @@ export interface ApiError {
 export interface PlaylistsResponse {
   version: number;
   playlists: Playlist[];
+  /**
+   * Set by a NAS that keeps a playlist's description and folder. A player offers the two only then: an older NAS
+   * would drop them at the next sync.
+   */
+  details?: true;
 }
 
 /** The whole set of playlists, as changed from version `base`. */

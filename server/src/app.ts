@@ -572,7 +572,9 @@ export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResp
       const names = new Map(pairing.listUsers().map((user) => [user.id, user]));
       const playlists = deps.playlists.sharedWith(device.userId).flatMap(({ ownerId, playlist }): SharedPlaylist[] => {
         const owner = names.get(ownerId);
-        return owner ? [{ ...playlist, access: playlist.access === 'collaborative' ? 'collaborative' : 'public', owner: { id: owner.id, name: owner.name } }] : [];
+        // (Which folder its owner files it under is the owner's business.)
+        const { folder: _folder, ...shown } = playlist;
+        return owner ? [{ ...shown, access: playlist.access === 'collaborative' ? 'collaborative' : 'public', owner: { id: owner.id, name: owner.name } }] : [];
       });
       sendJson(req, res, 200, { playlists } satisfies SharedPlaylistsResponse);
       return;
@@ -588,7 +590,8 @@ export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResp
       if (changed === 'missing' || !owner) throw new HttpError(404, 'not-found');
       if (changed === 'closed') throw new HttpError(403, 'not-collaborative');
       log(`"${changed.name}" (${owner.name}'s playlist) changed by ${pairing.userOf(device).name}: now ${changed.tracks.length} songs`);
-      sendJson(req, res, 200, { ...changed, access: 'collaborative', owner: { id: owner.id, name: owner.name } } satisfies SharedPlaylist);
+      const { folder: _folder, ...shown } = changed;
+      sendJson(req, res, 200, { ...shown, access: 'collaborative', owner: { id: owner.id, name: owner.name } } satisfies SharedPlaylist);
       return;
     }
 
@@ -596,7 +599,7 @@ export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResp
       allow(req, 'GET', 'PUT');
       const device = requireDevice(req);
       if (req.method !== 'PUT') {
-        sendJson(req, res, 200, deps.playlists.of(device.userId) satisfies PlaylistsResponse);
+        sendJson(req, res, 200, { ...deps.playlists.of(device.userId), details: true } satisfies PlaylistsResponse);
         return;
       }
       const body = await readJsonBody(req, false, MAX_PLAYLISTS_BODY_BYTES);
@@ -605,7 +608,7 @@ export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResp
       const saved = deps.playlists.replace(device.userId, body.base, playlists);
       if (!saved) throw new HttpError(409, 'conflict');
       log(`playlists changed by "${device.name}": now ${saved.playlists.length}, version ${saved.version}`);
-      sendJson(req, res, 200, saved satisfies PlaylistsResponse);
+      sendJson(req, res, 200, { ...saved, details: true } satisfies PlaylistsResponse);
       return;
     }
 

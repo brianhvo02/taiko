@@ -137,3 +137,68 @@ describe('a playlist linked to Apple Music', () => {
     expect(send({ ...list('c', 'x'), apple: { ...link(1), ended: true } })[0]).not.toHaveProperty('apple');
   });
 });
+
+describe('a description and a folder', () => {
+  let dir: string;
+  let clock: Date;
+  let store: PlaylistStore;
+  const FIRST = '2026-12-14T03:00:00.000Z';
+  const send = (...playlists: Playlist[]): Playlist[] => store.replace('owner', store.of('owner').version, playlists)!.playlists;
+  const described = { ...list('a', 'x', 'y'), description: 'For the late train', folder: 'Evenings' };
+
+  beforeEach(() => {
+    dir = tempDir();
+    clock = new Date(FIRST);
+    store = new PlaylistStore(dir, () => clock);
+    send(described);
+  });
+  afterEach(() => removeDir(dir));
+
+  it('are kept, and returned', () => {
+    expect(store.of('owner').playlists).toEqual([{ ...described, changedAt: FIRST }]);
+  });
+
+  it('stay when a writer that does not know them sends the playlist without them', () => {
+    // An older player, or the Apple Music sync, renames it and changes its songs.
+    const [kept] = send({ ...list('a', 'y', 'z'), name: 'Renamed' });
+    expect(kept).toMatchObject({ name: 'Renamed', description: 'For the late train', folder: 'Evenings' });
+    expect(kept.tracks.map((track) => track.id)).toEqual(['y', 'z']);
+    // One of the two known, the other not.
+    expect(send({ ...list('a', 'y', 'z'), folder: 'Mornings' })[0]).toMatchObject({ description: 'For the late train', folder: 'Mornings' });
+    expect(store.of('owner').playlists[0]).toMatchObject({ description: 'For the late train', folder: 'Mornings' });
+  });
+
+  it('are replaced when sent, and cleared by an empty one, which is never stored', () => {
+    expect(send({ ...described, description: 'For the first train' })[0].description).toBe('For the first train');
+    const [cleared] = send({ ...described, description: '', folder: '' });
+    expect(cleared).toEqual({ ...list('a', 'x', 'y'), changedAt: FIRST });
+    expect(store.of('owner').playlists).toEqual([cleared]);
+    // And they don't come back when the next writer doesn't mention them.
+    expect(send(list('a', 'x', 'y'))).toEqual([cleared]);
+    // A new playlist sent with empty ones is stored without them.
+    expect(send(cleared, { ...list('b'), description: '', folder: '' })[1]).toEqual({ ...list('b'), changedAt: FIRST });
+  });
+
+  it('do not move when the playlist last changed', () => {
+    clock = new Date('2026-12-14T05:00:00.000Z');
+    expect(send({ ...described, description: 'Another', folder: 'Elsewhere' })[0].changedAt).toBe(FIRST);
+  });
+
+  it('stay on a linked playlist through a sync that does not know them, and through a stale copy', () => {
+    const link = (rev: number) => ({ id: 'p.abc', rev, missing: [], missingCount: 0 });
+    // The companion links the playlist, then writes it again: neither write mentions the two.
+    send({ ...list('a', 'x', 'y'), apple: link(1) });
+    const [synced] = send({ ...list('a', 'x', 'y', 'z'), apple: link(2) });
+    expect(synced).toMatchObject({ description: 'For the late train', folder: 'Evenings', apple: link(2) });
+    // A device that last saw revision 1 sends its copy, with a description typed there.
+    const [merged] = send({ ...list('a', 'x', 'w'), apple: link(1), description: 'Typed on the phone' });
+    expect(merged).toMatchObject({ description: 'Typed on the phone', folder: 'Evenings', apple: link(2) });
+    expect(merged.tracks.map((track) => track.id)).toEqual(['x', 'y', 'z', 'w']);
+  });
+
+  it('pass to the owner with a shared playlist when its user is removed', () => {
+    store.replace('guest', 0, [{ ...list('g', 'x'), access: 'public', description: 'Shared', folder: 'Theirs' }]);
+    store.removeUser('guest');
+    expect(store.of('owner').playlists.find((playlist) => playlist.id === 'g')).toMatchObject({ description: 'Shared', folder: 'Theirs' });
+  });
+});
