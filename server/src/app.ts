@@ -48,7 +48,7 @@ export const MAX_SEARCH_CHARS = 200;
 export interface AppDeps {
   config: Pick<Config, 'publicBase' | 'basePath' | 'serverName' | 'appOrigins' | 'roots'> & Partial<Pick<Config, 'pairAttempts' | 'lanBase'>>;
   /** The albums and songs of the scanned roots; off and empty when `LIBRARY_SCAN` names none. */
-  library: Pick<Library, 'enabled' | 'scanning' | 'scannedAt' | 'albums' | 'search' | 'lookup' | 'scan'>;
+  library: Pick<Library, 'enabled' | 'scanning' | 'scannedAt' | 'albums' | 'search' | 'searchLyrics' | 'lookup' | 'scan'>;
   /** The cache the library scan reads tags through, so the browser shares it. Left out: one of the app's own. */
   tags?: TagCache;
   pairing: PairingStore;
@@ -372,7 +372,11 @@ export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResp
       requireDevice(req);
       const query = url.searchParams.get('q') ?? '';
       if (query.length > MAX_SEARCH_CHARS) throw new HttpError(400, 'bad-request');
-      sendJson(req, res, 200, { tracks: await withLinks(library.search(query)) } satisfies SearchResponse);
+      const tracks = library.search(query);
+      const inLyrics = library.searchLyrics(query, new Set(tracks.map((track) => track.id)));
+      const linked = await withLinks(inLyrics.map((match) => match.track));
+      const lyrics = inLyrics.map((match, index) => ({ ...match, track: linked[index] }));
+      sendJson(req, res, 200, { tracks: await withLinks(tracks), ...(lyrics.length ? { lyrics } : {}) } satisfies SearchResponse);
       return;
     }
 

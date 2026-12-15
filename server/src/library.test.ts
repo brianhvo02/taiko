@@ -2,7 +2,7 @@ import { mkdirSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utim
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Tags } from '../../src/shared/tags';
-import { Library, SEARCH_LIMIT, albumOf, compareAlbums } from './library';
+import { LYRIC_SEARCH_LIMIT, Library, SEARCH_LIMIT, albumOf, compareAlbums } from './library';
 import type { AlbumSong, LibraryAlbum } from './library';
 import { encodeTrackId } from './paths';
 import { TagCache } from './tag-cache';
@@ -404,6 +404,101 @@ describe('Library', () => {
       expect(found.slice(0, 30)).toEqual(Array.from({ length: 30 }, (_, i) => `Signal ${i + 1}`));
       expect(found.slice(30)).toEqual(Array.from({ length: 20 }, (_, i) => `Song ${i + 1}`));
       expect(titles(lib, 'song')).toHaveLength(30);
+    });
+  });
+
+  describe('search by lyrics', () => {
+    const TTML = (lines: [string, string, string?, string?][]) => '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal"><head><metadata><iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal">'
+      + `<translations><translation xml:lang="en"> ${lines.map(([, , , english], i) => (english ? `<text for="L${i}">${english}</text>` : '')).join('')}</translation></translations>`
+      + `<transliterations><transliteration xml:lang="ja-Latn">${lines.map(([, , roman], i) => (roman ? `<text for="L${i}">${roman}</text>` : '')).join('')}</transliteration></transliterations>`
+      + `</iTunesMetadata></metadata></head><body><div>${lines.map(([begin, words], i) => `<p begin="${begin}" itunes:key="L${i}">${words}</p>`).join('')}</div></body></tt>`;
+    const market = () => path.join(root, 'Midori Vale', 'Night Market');
+    const found = (lib: Library, query: string, without?: Set<string>) => lib.searchLyrics(query, without).map((match) => [match.track.title, match.at, match.line, match.matched]);
+
+    beforeEach(() => {
+      writeFile(path.join(market(), '1.flac'), fakeFlac(['TITLE=Paper Lanterns', 'ARTIST=Midori Vale', 'ALBUM=Night Market']));
+      writeFile(path.join(market(), '1.json'), JSON.stringify({ data: [{ attributes: { ttmlLocalizations: TTML([['2.000', '紙の灯籠', 'kami no tourou', 'Paper lanterns in the rain'], ['6.000', '夜を渡る', 'yoru o wataru', 'Crossing the night']]) } }] }));
+      writeFile(path.join(market(), '2.flac'), fakeFlac(['TITLE=Closing Bell', 'ARTIST=Midori Vale', 'ALBUM=Night Market']));
+      writeFile(path.join(market(), '2.lrc'), '[00:05.00]The stalls come down\n[00:09.00]One last bell tonight\n');
+      writeFile(path.join(market(), '3.flac'), fakeFlac(['TITLE=No Words', 'ARTIST=Midori Vale', 'ALBUM=Night Market']));
+    });
+
+    it('finds a song by a line of it, in the words as written', async () => {
+      const lib = await scanned();
+      expect(found(lib, '夜を渡る')).toEqual([['Paper Lanterns', 6, '夜を渡る', '']]);
+      expect(found(lib, 'LAST bell')).toEqual([['Closing Bell', 9, 'One last bell tonight', '']]);
+    });
+
+    it('finds it by the romanization or the translation, and says which line that was', async () => {
+      const lib = await scanned();
+      expect(found(lib, 'tourou kami')).toEqual([['Paper Lanterns', 2, '紙の灯籠', 'kami no tourou']]);
+      expect(found(lib, 'crossing night')).toEqual([['Paper Lanterns', 6, '夜を渡る', 'Crossing the night']]);
+    });
+
+    it('wants every word in one line, in one of its forms', async () => {
+      const lib = await scanned();
+      // "stalls" and "bell" are in different lines; "kami" and "rain" in different forms of one line.
+      expect(found(lib, 'stalls bell')).toEqual([]);
+      expect(found(lib, 'kami rain')).toEqual([]);
+      expect(found(lib, 'x')).toEqual([]);
+      expect(found(lib, '   ')).toEqual([]);
+    });
+
+    it('leaves out the songs already found by name', async () => {
+      const lib = await scanned();
+      const paper = lib.tracks.find((track) => track.title === 'Paper Lanterns')!;
+      expect(found(lib, 'lanterns')).toHaveLength(1);
+      expect(found(lib, 'lanterns', new Set([paper.id]))).toEqual([]);
+    });
+
+    it('brings the versions of one song together', async () => {
+      writeFile(path.join(market(), '3.json'), TTML([['1.000', '石の橋']]));
+      writeFile(path.join(market(), '3.ja-Latn.json'), TTML([['1.000', '石の橋', 'ishi no hashi']]));
+      writeFile(path.join(market(), '3_en.json'), TTML([['1.000', '石の橋', undefined, 'A bridge of stone']]));
+      const lib = await scanned();
+      expect(found(lib, 'ishi hashi')).toEqual([['No Words', 1, '石の橋', 'ishi no hashi']]);
+      expect(found(lib, 'bridge stone')).toEqual([['No Words', 1, '石の橋', 'A bridge of stone']]);
+      expect(found(lib, '石の橋')).toHaveLength(1);
+    });
+
+    it('gives one line a song, and at most 20 songs', async () => {
+      for (let n = 1; n <= 25; n++) {
+        writeFile(path.join(root, 'Tin Harbor', 'Low Tide', `${n}.flac`), fakeFlac([`TITLE=Tide ${n}`, 'ARTIST=Tin Harbor', 'ALBUM=Low Tide']));
+        writeFile(path.join(root, 'Tin Harbor', 'Low Tide', `${n}.lrc`), '[00:01.00]the ferry leaves\n[00:02.00]the ferry returns\n');
+      }
+      const lib = await scanned();
+      const ferries = found(lib, 'ferry');
+      expect(ferries).toHaveLength(LYRIC_SEARCH_LIMIT);
+      expect(LYRIC_SEARCH_LIMIT).toBe(20);
+      expect(ferries[0]).toEqual(['Tide 1', 1, 'the ferry leaves', '']);
+    });
+
+    it('follows a lyrics file that changes or goes, and reads an unchanged one only once', async () => {
+      const lib = await scanned();
+      expect(found(lib, 'stalls')).toHaveLength(1);
+      const file = path.join(market(), '2.lrc');
+      writeFile(file, '[00:05.00]A different song entirely now\n');
+      utimesSync(file, new Date(), new Date(Date.now() + 5000));
+      lib.scan();
+      await lib.idle();
+      expect(found(lib, 'stalls')).toEqual([]);
+      expect(found(lib, 'different entirely')).toHaveLength(1);
+      rmSync(file);
+      lib.scan();
+      await lib.idle();
+      expect(found(lib, 'different entirely')).toEqual([]);
+      expect(lib.lyricsRead).toBe(3);
+    });
+
+    it('carries on past a lyrics file it cannot read, and keeps what it holds of a song within bounds', async () => {
+      writeFile(path.join(market(), '3.json'), '{"data": [');
+      writeFile(path.join(market(), '3.lrc'), Array.from({ length: 600 }, (_, i) => `[00:${String(i % 60).padStart(2, '0')}.00]line number ${i} ${'la '.repeat(200)}`).join('\n'));
+      const lib = await scanned();
+      expect(lib.tracks).toHaveLength(3);
+      expect(found(lib, 'number 399')).toHaveLength(1);
+      expect(found(lib, 'number 400')).toEqual([]);
+      expect(lib.searchLyrics('number 5')[0].line.length).toBeLessThanOrEqual(300);
+      expect(found(lib, 'stalls')).toHaveLength(1);
     });
   });
 });

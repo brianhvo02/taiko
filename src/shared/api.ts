@@ -15,7 +15,8 @@
  *   GET    browse?path=        paired  -> BrowseResponse        (a folder's contents; an empty path lists the roots)
  *   GET    cover?path=&exp=&sig=       -> a folder's cover picture, at the address `browse` gave for it
  *   GET    library             paired  -> LibraryResponse       (the albums in the scanned roots; see LIBRARY_SCAN)
- *   GET    library/search?q=   paired  -> SearchResponse        (songs in the scanned roots matching every word of q)
+ *   GET    library/search?q=   paired  -> SearchResponse        (songs in the scanned roots matching every word of q, in
+ *          their names or in one line of their lyrics)
  *   POST   library/lookup      paired  LookupRequest -> LookupResponse  (songs in the scanned roots by Apple song id or ISRC)
  *   POST   library/scan        paired  -> ScanResponse          (starts a rescan now, unless one is running)
  *   POST   invite              paired  -> InviteResponse        (a code for another device of the same user)
@@ -420,9 +421,25 @@ export interface LibraryResponse {
   albums: NasAlbum[];
 }
 
+/** A song found by a line of its lyrics. */
+export interface LyricMatch {
+  track: NasTrack;
+  /** Seconds into the song the line starts, or null when its lyrics have no times. */
+  at: number | null;
+  /** The line, in the words as they are sung. */
+  line: string;
+  /** The line's romanization or translation, when the words asked for were found there and not in `line`; else ''. */
+  matched: string;
+}
+
 /** Songs found by `library/search`, best matches first, at most 50. Each is as `browse` would list it. */
 export interface SearchResponse {
   tracks: NasTrack[];
+  /**
+   * Songs not among `tracks` that have a line holding every word of the query, at most 20. Left out when there are
+   * none, and by a server from before lyrics were searched.
+   */
+  lyrics?: LyricMatch[];
 }
 
 /** At most this many Apple song ids, and this many ISRCs, in one lookup. */

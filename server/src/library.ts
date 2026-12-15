@@ -6,8 +6,10 @@
  * track id names its file, and `paths.ts` resolves it), and an album's songs come from `browse` on its folder.
  * Tags are read through the `TagCache` the folder browser uses, so opening a scanned album reads no file again.
  */
-import { realpath, stat } from 'node:fs/promises';
-import type { LyricsFormat, NasAlbum, NasTrack } from '../../src/shared/api';
+import { readFile, realpath, stat } from 'node:fs/promises';
+import type { LyricMatch, LyricsFormat, NasAlbum, NasTrack } from '../../src/shared/api';
+import { lyricLines } from '../../src/shared/lyric-lines';
+import type { LyricText } from '../../src/shared/lyric-lines';
 import { toIsrc } from '../../src/shared/tags';
 import type { Tags } from '../../src/shared/tags';
 import type { LibraryRoot } from './config';
@@ -20,6 +22,23 @@ import type { TagCache } from './tag-cache';
 export const MAX_DEPTH = 8;
 /** `search` gives at most this many songs. */
 export const SEARCH_LIMIT = 50;
+
+/** `searchLyrics` gives at most this many songs. */
+export const LYRIC_SEARCH_LIMIT = 20;
+/** What is kept of one song's lyrics for searching: this many lines, each form of a line this long. */
+const MAX_LYRIC_LINES = 400;
+const MAX_LYRIC_CHARS = 300;
+/** A lyrics file larger than this isn't read for searching. */
+const MAX_LYRICS_BYTES = 2 * 1024 * 1024;
+
+/** A line of a song as the search keeps it: its forms as written, and each folded for comparing. */
+interface IndexedLine {
+  at: number | null;
+  text: string;
+  roman: string;
+  translation: string;
+  folded: [string, string, string];
+}
 
 /** A track's `lyrics`, from the files `listFolder` found beside it. */
 export function lyricsList(lyrics: FolderEntry[]): NasTrack['lyrics'] {
@@ -140,6 +159,38 @@ export function compareAlbums(a: LibraryAlbum, b: LibraryAlbum): number {
   );
 }
 
+/** A lyrics file's bytes as text: UTF-8, or UTF-16 when it starts with that byte-order mark. */
+function textOf(bytes: Buffer): string {
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.subarray(2).toString('utf16le');
+  return bytes.toString('utf8');
+}
+
+/**
+ * The versions of one song's lyrics as one list of lines. Apple serves the same lines once per extra (a
+ * romanization, a translation), so a line is the same line when it starts at the same time with the same words;
+ * each version fills in the forms the others lack. Bounded in lines and in the length of each form.
+ */
+function indexedLines(versions: LyricText[][]): IndexedLine[] {
+  const byLine = new Map<string, IndexedLine>();
+  const cut = (text: string) => (text.length > MAX_LYRIC_CHARS ? text.slice(0, MAX_LYRIC_CHARS) : text);
+  for (const version of versions) {
+    for (const line of version) {
+      const key = `${line.at ?? ''}\n${line.text}`;
+      const had = byLine.get(key);
+      if (had) {
+        if (!had.roman && line.roman) { had.roman = cut(line.roman); had.folded[1] = folded(had.roman); }
+        if (!had.translation && line.translation) { had.translation = cut(line.translation); had.folded[2] = folded(had.translation); }
+      } else if (byLine.size < MAX_LYRIC_LINES) {
+        const text = cut(line.text);
+        const roman = cut(line.roman);
+        const translation = cut(line.translation);
+        byLine.set(key, { at: line.at, text, roman, translation, folded: [folded(text), folded(roman), folded(translation)] });
+      }
+    }
+  }
+  return [...byLine.values()];
+}
+
 /** Text as the search compares it: full-width letters, ligatures and the like folded to their plain forms, in lower case. */
 function folded(text: string): string {
   return text.normalize('NFKC').toLowerCase();
@@ -149,6 +200,10 @@ interface ScannedAlbum {
   album: LibraryAlbum;
   /** In file-name order, as `browse` lists them. */
   tracks: NasTrack[];
+  /** The lines of the songs that have lyrics, by track id. */
+  lines: Map<string, IndexedLine[]>;
+  /** The lyrics files those were read from. */
+  lyricFiles: string[];
 }
 
 interface SearchEntry {
@@ -171,7 +226,14 @@ export class Library {
   /** Every scanned song: album by album in the albums' order, each album's songs in file-name order. */
   tracks: NasTrack[] = [];
 
+  /** How many lyrics files have been read since the server started (one that hasn't changed isn't read again). */
+  lyricsRead = 0;
+
   private searchable: SearchEntry[] = [];
+  /** Each song's lines, by track id, for the songs that have lyrics beside them. */
+  private lines = new Map<string, IndexedLine[]>();
+  /** The lines read from each lyrics file, until the file changes. */
+  private readonly lyricFiles = new Map<string, { size: number; mtimeMs: number; lines: LyricText[] }>();
   private readonly byRoot = new Map<string, ScannedAlbum[]>();
   private running: Promise<void> | null = null;
   private timer: NodeJS.Timeout | null = null;
@@ -238,6 +300,30 @@ export class Library {
     return [...inTitle, ...elsewhere].slice(0, SEARCH_LIMIT);
   }
 
+  /**
+   * The songs with a line of lyrics that holds every word of `query`, in one of the line's forms (as written,
+   * romanized, translated): the first such line of each, in library order, at most `LYRIC_SEARCH_LIMIT`. Songs
+   * whose id is in `without` (found by name already) are left out.
+   */
+  searchLyrics(query: string, without: ReadonlySet<string> = new Set()): LyricMatch[] {
+    const words = folded(query).split(/\s+/).filter(Boolean);
+    if (words.join('').length < 2) return [];
+    const out: LyricMatch[] = [];
+    for (const track of this.tracks) {
+      if (without.has(track.id)) continue;
+      const lines = this.lines.get(track.id);
+      if (!lines) continue;
+      for (const line of lines) {
+        const form = line.folded.findIndex((text) => text !== '' && words.every((word) => text.includes(word)));
+        if (form < 0) continue;
+        out.push({ track, at: line.at, line: line.text, matched: form === 1 ? line.roman : form === 2 ? line.translation : '' });
+        break;
+      }
+      if (out.length >= LYRIC_SEARCH_LIMIT) break;
+    }
+    return out;
+  }
+
   /** The songs that carry one of these Apple song ids or one of these ISRCs, in library order, each once. */
   lookup(appleSongIds: readonly string[], isrcs: readonly string[]): NasTrack[] {
     const ids = new Set(appleSongIds);
@@ -265,6 +351,10 @@ export class Library {
     const scanned = this.roots.flatMap((root) => this.byRoot.get(root.name) ?? []).sort((a, b) => compareAlbums(a.album, b.album));
     this.albums = scanned.map((entry) => entry.album);
     this.tracks = scanned.flatMap((entry) => entry.tracks);
+    this.lines = new Map(scanned.flatMap((entry) => [...entry.lines]));
+    // A lyrics file that is gone (or whose root is) is forgotten.
+    const seen = new Set(scanned.flatMap((entry) => entry.lyricFiles));
+    for (const file of this.lyricFiles.keys()) if (!seen.has(file)) this.lyricFiles.delete(file);
     this.searchable = this.tracks.map((track) => ({
       track,
       title: [track.title, track.titleRoman, track.titleEnglish].filter(Boolean).map((name) => folded(name!)).join('\n'),
@@ -317,10 +407,20 @@ export class Library {
     const read = await this.tags.readAll(files.map((file) => file.path));
     const songs: AlbumSong[] = [];
     const tracks: NasTrack[] = [];
+    const lines = new Map<string, IndexedLine[]>();
+    const lyricFiles: string[] = [];
     for (let i = 0; i < files.length; i++) {
       try {
         songs.push({ tags: read[i], mtimeMs: (await stat(files[i].path)).mtimeMs });
-        tracks.push(nasTrack(here, files[i], read[i]));
+        const track = nasTrack(here, files[i], read[i]);
+        tracks.push(track);
+        const versions: LyricText[][] = [];
+        for (const file of files[i].lyrics) {
+          const found = await this.readLyrics(file.path);
+          if (found) { versions.push(found); lyricFiles.push(file.path); }
+        }
+        const indexed = indexedLines(versions);
+        if (indexed.length) lines.set(track.id, indexed);
       } catch {
         // Gone since the folder was listed.
       }
@@ -328,6 +428,21 @@ export class Library {
     if (!songs.length) return null;
     // When the folder was made, where the disk keeps that: retagging rewrites the songs but leaves this alone.
     const createdMs = await stat(dir).then((stats) => stats.birthtimeMs, () => 0);
-    return { album: albumOf(here.join('/'), here[here.length - 1], songs, (await findCover(dir)) !== null, createdMs), tracks };
+    return { album: albumOf(here.join('/'), here[here.length - 1], songs, (await findCover(dir)) !== null, createdMs), tracks, lines, lyricFiles };
+  }
+
+  /** A lyrics file's lines, read again only when the file has changed. Null when it can't be read or is too large. */
+  private async readLyrics(file: string): Promise<LyricText[] | null> {
+    try {
+      const stats = await stat(file);
+      const known = this.lyricFiles.get(file);
+      if (known && known.size === stats.size && known.mtimeMs === stats.mtimeMs) return known.lines;
+      const lines = stats.size > MAX_LYRICS_BYTES ? [] : lyricLines(textOf(await readFile(file))).slice(0, MAX_LYRIC_LINES);
+      this.lyricsRead++;
+      this.lyricFiles.set(file, { size: stats.size, mtimeMs: stats.mtimeMs, lines });
+      return lines;
+    } catch {
+      return null;
+    }
   }
 }

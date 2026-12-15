@@ -1,5 +1,5 @@
 /** The library over HTTP: `GET library`, `GET library/search`, `POST library/scan`, with one root of two scanned. */
-import { statSync, utimesSync } from 'node:fs';
+import { rmSync, statSync, utimesSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -148,7 +148,7 @@ describe('GET library', () => {
   });
 
   it('says so while a scan is running', async () => {
-    const busy = await start({ enabled: true, scanning: true, scannedAt: null, albums: [], search: () => [], lookup: () => [], scan: () => false });
+    const busy = await start({ enabled: true, scanning: true, scannedAt: null, albums: [], search: () => [], searchLyrics: () => [], lookup: () => [], scan: () => false });
     expect((await busy.call('GET', 'library', busy.token)).json()).toEqual({ serverName: 'Test NAS', enabled: true, scanning: true, scannedAt: null, albums: [] });
     expect((await busy.call('POST', 'library/scan', busy.token)).json()).toEqual({ started: false });
   });
@@ -266,6 +266,21 @@ describe('GET library/search', () => {
     expect((await search('ＹＯＩＣＨＩ　ｐａｐｅｒ')).tracks.map((track) => track.title)).toEqual(['Paper Lanterns']);
     expect((await search('harbor')).tracks.map((track) => track.title)).toEqual(['Gulls', 'Wake']);
     expect((await search('gulls wake')).tracks).toEqual([]);
+  });
+
+  it('finds a song by a line of its lyrics, apart from the songs found by name', async () => {
+    // "lanterns" is in the song's title, so its lyric line isn't a second answer.
+    expect(await search('lanterns')).toEqual({ tracks: [expect.objectContaining({ title: 'Paper Lanterns' })] });
+    writeFile(path.join(market(), '02. Closing Bell.lrc'), '[00:04.00]One last bell tonight');
+    library.scan();
+    await library.idle();
+    const found = await search('last tonight');
+    expect(found.tracks).toEqual([]);
+    expect(found.lyrics).toEqual([{ track: expect.objectContaining({ title: 'Closing Bell', id: id('Music/Midori Vale/[2021] Night Market/02. Closing Bell.flac') }), at: 4, line: 'One last bell tonight', matched: '' }]);
+    rmSync(path.join(market(), '02. Closing Bell.lrc'));
+    library.scan();
+    await library.idle();
+    expect(await search('last tonight')).toEqual({ tracks: [] });
   });
 
   it('gives nothing for an empty question', async () => {
