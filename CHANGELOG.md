@@ -13,10 +13,11 @@ There are two channels. **Stable** is <https://taiko-player.pages.dev>; it chang
 - **Keyboard shortcuts:** next and previous, volume, mute, favourite, shuffle, repeat and search from the keyboard; press ? for the list.
 - **Private session:** a switch in Options that keeps what you play out of your history, until you turn it off or close the tab. Nobody can listen along while it is on.
 - **Search by lyrics:** type a few words of a song, as written, romanized or translated, and the library's search finds the songs on your NAS that have them; pressing one plays it from that line.
+- **Fuller artist pages:** an artist's page can play or shuffle everything by them, and shows the songs of theirs you play most, the other albums they appear on, and your playlists that hold them.
 
 ### For self-hosters
 
-- Search by lyrics needs the server updated (`npm run server:deploy`). Its library scan now also reads the lyrics files beside each song, so the first scan after the update takes a little longer.
+- Search by lyrics and the new parts of an artist's page need the server updated (`npm run server:deploy`); until then the player looks as it did. The library scan now also reads the lyrics files beside each song, so the first scan after the update takes a little longer.
 
 ## 1.0.0 — 2026-12-14
 

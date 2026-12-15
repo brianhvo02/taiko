@@ -184,6 +184,8 @@ describe('where the listener was', () => {
     expect(stored({ ...session, tracks: 'many' })).toBeNull();
     expect(stored({ ...session, position: -4 })?.position).toBe(0);
     expect(stored({ ...session, source: { kind: 'playlist', id: 'p1' } })?.source).toEqual({ kind: 'playlist', id: 'p1' });
+    expect(stored({ ...session, source: { kind: 'artist', name: '緑の谷' } })?.source).toEqual({ kind: 'artist', name: '緑の谷' });
+    expect(stored({ ...session, source: { kind: 'artist' } })).toBeNull();
     expect(stored('nothing')).toBeNull();
   });
 });

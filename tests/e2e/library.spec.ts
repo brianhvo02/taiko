@@ -149,6 +149,73 @@ test('finds a song by a line of its lyrics, and plays it from that line', async 
   await expect(page.locator('.lyrics .line[data-state="active"]')).toContainText('また明日');
 });
 
+test("an artist's page: their albums, most played, appearances and playlists, and playing them all", async ({ page }) => {
+  await mockCatalog(page);
+  await openPaired(page);
+  const head = page.locator('.library-head');
+  const region = (name: string) => page.locator('.library').getByRole('region', { name, exact: true });
+  const title = page.locator('.now-title');
+
+  // A playlist of the listener's with a song of theirs in it.
+  await tiles(page).filter({ hasText: '引き潮' }).click();
+  await page.getByRole('button', { name: 'More for this album' }).click();
+  await page.getByLabel('Name for a new playlist').fill('Tides');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Tides' })).toContainText('Made Tides with 1 song.');
+
+  await page.locator('.sleeve-artist').getByRole('button', { name: 'Tin Harbor' }).click();
+  await expect(page).toHaveURL(/\/artist\/Tin%20Harbor$/);
+  await expect(head.getByRole('heading', { name: 'Tin Harbor' })).toBeVisible();
+  await expect(region('Albums').locator('.tile-title')).toHaveText(['引き潮']);
+  await expect(region('In your playlists').locator('.name-row-title')).toHaveText(['Tides']);
+  await expect(region('Appears on')).toHaveCount(0);
+
+  // Play starts everything by them; heard past its half, the song is their most played.
+  await head.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(title).toContainText('Shoals');
+  await expect(page.locator('.play')).toHaveText('Pause');
+  await expect.poll(() => shown(page), { timeout: 15_000 }).toBeGreaterThan(5);
+  await page.locator('.play').click();
+  await page.goto('/artist/Tin%20Harbor');
+  await expect(region('Most played').locator('.song-title')).toHaveText(['Shoals']);
+  await expect(region('Most played').locator('.song-meta')).toHaveText([/^\d+ plays?, 0:08$/]);
+  // A song there plays, with the rest of theirs as its queue.
+  await region('Most played').locator('.song').click();
+  await expect(page.locator('.play')).toHaveText('Pause');
+  await page.locator('.play').click();
+  await page.goBack();
+
+  // Shuffle turns shuffle on and starts.
+  await expect(page.locator('.bar').getByRole('button', { name: 'Shuffle' })).toHaveAttribute('aria-pressed', 'false');
+  await head.getByRole('button', { name: 'Shuffle', exact: true }).click();
+  await expect(page.locator('.bar').getByRole('button', { name: 'Shuffle' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.play')).toHaveText('Pause');
+  await page.locator('.play').click();
+  await page.locator('.bar').getByRole('button', { name: 'Shuffle' }).click();
+
+  // The playlist opens from the page.
+  await page.goBack();
+  await region('In your playlists').getByRole('button', { name: 'Tides' }).click();
+  await expect(page.locator('.songs')).toContainText('Shoals');
+
+  // An artist with songs only on someone else's album: the album is where they appear. Their name is in the
+  // address as written.
+  const guest = '緑の谷';
+  await page.goto(`/artist/${encodeURIComponent(guest)}`);
+  await expect(head.getByRole('heading', { name: guest })).toBeVisible();
+  await expect(region('Appears on').locator('.tile-title')).toHaveText(['Night Market']);
+  await expect(region('Albums')).toHaveCount(0);
+  await expect(page.getByText('The library has no albums by this artist.')).toHaveCount(0);
+  await head.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(title).toContainText('港の灯');
+  await page.locator('.play').click();
+
+  // Someone the library doesn't know.
+  await page.goto('/artist/Nobody%20At%20All');
+  await expect(page.getByText('The library has nothing by this artist.')).toBeVisible();
+  await expect(head.getByRole('button', { name: 'Play', exact: true })).toHaveCount(0);
+});
+
 test('finds an album added to the NAS when asked to look for new music', async ({ page }) => {
   test.setTimeout(90_000);
   await openPaired(page);

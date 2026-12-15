@@ -2,7 +2,7 @@
  * Tracks, wherever they come from. A device track is a file the person picked (read in place, never uploaded);
  * a NAS track is streamed from a paired server. Either kind can have lyrics files from the device attached.
  */
-import { AUDIO_EXTENSIONS, LYRICS_EXTENSIONS, lyricsBelongTo } from '../shared/api';
+import { AUDIO_EXTENSIONS, LYRICS_EXTENSIONS, lyricsBelongTo, pathOfTrackId } from '../shared/api';
 import type { NasTrack } from '../shared/api';
 import { readTagsFrom } from '../shared/tags';
 import type { Tags } from '../shared/tags';
@@ -99,6 +99,28 @@ async function trackFromFile(file: File): Promise<Track> {
  * NAS answers with the full picture when the folder has no small one.
  */
 export const smallCover = (cover: string): string => (!cover.includes('?') || /[?&]size=/.test(cover) ? cover : `${cover}&size=small`);
+
+/** The folder a NAS song is in (its album's path, as the library names albums); '' when its id isn't a path. */
+export function albumPathOf(nas: Pick<NasTrack, 'id'>): string {
+  const path = pathOfTrackId(nas.id) ?? '';
+  return path.slice(0, Math.max(0, path.lastIndexOf('/')));
+}
+
+/**
+ * Everything by an artist in the order it plays: album by album, oldest first (by the date of the album's first
+ * song here; undated albums last), each album's songs as the NAS listed them.
+ */
+export function artistOrder(tracks: NasTrack[]): NasTrack[] {
+  const albums = new Map<string, NasTrack[]>();
+  for (const track of tracks) {
+    const at = albumPathOf(track);
+    const album = albums.get(at);
+    if (album) album.push(track);
+    else albums.set(at, [track]);
+  }
+  const dated = (album: NasTrack[]) => album[0].date || '\uffff';
+  return [...albums.values()].sort((a, b) => dated(a).localeCompare(dated(b))).flat();
+}
 
 export function trackFromNas(nas: NasTrack, cover: string | null = null): Track {
   const { id, lyrics: _lyrics, ...names } = nas;

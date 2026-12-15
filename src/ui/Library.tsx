@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
+import { albumPathOf } from '../library/tracks';
 import type { Track } from '../library/tracks';
 import type { QueueSource, SavedTrack } from '../player/persist';
 import type { Snapshot } from '../player/store';
@@ -428,19 +429,71 @@ function ArtistPage({ snap, name }: { snap: Snapshot; name: string }) {
   const albums = snap.library.albums.filter((album) => artistOf(album) === name);
   const reading = albums[0] ? otherForms(name, albums[0].artistRoman, albums[0].artistEnglish) : '';
   const byDate = [...albums].sort((a, b) => b.date.localeCompare(a.date));
+  // Everything by them on the NAS, when it can say: what is played, counted and looked for on other albums.
+  const view = snap.artist?.name === name ? snap.artist : null;
+  const tracks = view?.tracks ?? [];
+  const folders = new Set(tracks.map((track) => (track.nas ? albumPathOf(track.nas) : '')));
+  const appearsOn = snap.library.albums.filter((album) => artistOf(album) !== name && folders.has(album.path));
+  const played = (track: Track) => (track.nas && view?.counts[track.nas.id]) || 0;
+  const top = tracks.filter((track) => played(track) > 0).sort((a, b) => played(b) - played(a)).slice(0, 5);
+  const ids = new Set(tracks.map((track) => track.nas?.id));
+  const playlists = snap.playlists.filter((playlist) => playlist.tracks.some((song) => ids.has(song.id) || song.artist === name));
+  const stillReading = snap.library.state === 'loading' || snap.library.state === 'idle' || view?.state === 'loading';
+  const nothing = albums.length + appearsOn.length + tracks.length + playlists.length === 0;
   return (
     <>
       <Crumbs steps={[{ name: 'Library', open: () => store.showHome() }, { name }]} />
-      <header className="library-head">
-        <h1>{name}</h1>
-        {reading && <p className="sleeve-other">{reading}</p>}
+      <header className="library-head artist-head">
+        <div>
+          <h1>{name}</h1>
+          {reading && <p className="sleeve-other">{reading}</p>}
+          {!nothing && <p className="sleeve-facts">{[albums.length ? count(albums.length, 'album') : '', tracks.length ? count(tracks.length, 'song') : ''].filter(Boolean).join(', ')}</p>}
+        </div>
+        {tracks.length > 0 && (
+          <div className="actions">
+            <button className="plain-button primary-button" type="button" onClick={() => void store.playArtist(false)}>Play</button>
+            <button className="plain-button" type="button" onClick={() => void store.playArtist(true)}>Shuffle</button>
+          </div>
+        )}
       </header>
-      {albums.length === 0 && (
-        <p className="library-note">
-          {snap.library.state === 'loading' || snap.library.state === 'idle' ? 'Reading the library' : 'The library has no albums by this artist.'}
-        </p>
+      {nothing && <p className="library-note">{stillReading ? 'Reading the library' : 'The library has nothing by this artist.'}</p>}
+      {top.length > 0 && (
+        <section aria-label="Most played">
+          <h2>Most played</h2>
+          <ul className="songlist">
+            {top.map((track, index) => {
+              const text = rowText(track, hasLyrics(track));
+              return (
+                <SongRow
+                  key={track.id}
+                  text={{ ...text, lead: index + 1, detail: otherForms(track.title, track.titleRoman, track.titleEnglish) || track.album, meta: [count(played(track), 'play'), track.durationSeconds ? formatTime(track.durationSeconds) : ''].filter(Boolean).join(', ') }}
+                  current={track.id === snap.currentId}
+                  onPlay={() => void store.playArtist(false, track.id)}
+                  menu={<RowMenu label={`More for ${track.title}`}>{(close) => <AddToPlaylist snap={snap} tracks={[track]} close={close} />}</RowMenu>}
+                />
+              );
+            })}
+          </ul>
+        </section>
       )}
-      <AlbumTiles albums={byDate} withArtist={false} />
+      {byDate.length > 0 && <section aria-label="Albums"><h2>Albums</h2><AlbumTiles albums={byDate} withArtist={false} /></section>}
+      {appearsOn.length > 0 && <section aria-label="Appears on"><h2>Appears on</h2><AlbumTiles albums={appearsOn} /></section>}
+      {playlists.length > 0 && (
+        <section aria-label="In your playlists">
+          <h2>In your playlists</h2>
+          <ul className="names">
+            {playlists.map((playlist) => (
+              <li key={playlist.id}>
+                <button type="button" className="name-row with-lead" onClick={() => { store.showPlaylist(playlist.id); store.openSongs('playlists'); }}>
+                  <span className="name-row-lead">{LIST}</span>
+                  <span className="name-row-title">{playlist.name}</span>
+                  <span className="name-row-detail">{count(playlist.tracks.length, 'song')}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </>
   );
 }

@@ -8,13 +8,13 @@ import type { AppleSong, Identified } from '../apple/catalog';
 import { forgetKept, keepFiles, loadKept } from '../library/kept';
 import { keepSet, keepTrack, loadOffline, offlineTrack, removeSet, removeStrays, storageUse } from '../library/offline';
 import type { KeptFile } from '../library/kept';
-import { catalogIdFor, smallCover, sortFiles, trackFromNas } from '../library/tracks';
+import { albumPathOf, artistOrder, catalogIdFor, smallCover, sortFiles, trackFromNas } from '../library/tracks';
 import type { Track } from '../library/tracks';
 import { mergeInto, sameSong, serialize } from '../lyrics/merge';
 import { openLyrics, songFromDoc } from '../lyrics/ttml';
 import type { LyricsSource, Song } from '../lyrics/ttml';
 import {
-  NasError, clearPairing, fetchFolder, fetchLibrary, fetchFavourites, fetchHistory, fetchLyrics, fetchMoved, fetchPlayCounts, fetchPlaylists, fetchSharedPlaylists, fetchTicket, fetchMe, forget, loadLastPath, loadPairing, makeInvite, pair, parsePairLink, reportPlay, saveLastPath, savePairing, searchLibrary, sendPlaylists, sendSharedTracks, clearLyricsFrom, setFavouriteAlbum, setFavouriteSong, setLyricsFrom, startScan,
+  NasError, clearPairing, fetchArtist, fetchFolder, fetchLibrary, fetchFavourites, fetchHistory, fetchLyrics, fetchMoved, fetchPlayCounts, fetchPlaylists, fetchSharedPlaylists, fetchTicket, fetchMe, forget, loadLastPath, loadPairing, makeInvite, pair, parsePairLink, reportPlay, saveLastPath, savePairing, searchLibrary, sendPlaylists, sendSharedTracks, clearLyricsFrom, setFavouriteAlbum, setFavouriteSong, setLyricsFrom, startScan,
 } from '../nas/client';
 import type { PairLink, Pairing } from '../nas/client';
 import { lyricsBelongTo, pathOfTrackId, trackIdOf } from '../shared/api';
@@ -94,6 +94,16 @@ export interface AlbumView {
   state: 'loading' | 'ready' | 'missing';
   tracks: Track[];
   cover: string | null;
+}
+
+/** An artist's songs, for their page: on their own albums and on anyone else's, in the order they play. */
+export interface ArtistView {
+  name: string;
+  /** `unknown` when the NAS can't say (one from before it listed an artist's songs, or one out of reach). */
+  state: 'loading' | 'ready' | 'unknown';
+  tracks: Track[];
+  /** How often the listener played each, by NAS song id; empty until it is known, and on a NAS without users. */
+  counts: Record<string, number>;
 }
 
 /** A song found by a line of its lyrics: the line as sung, when it starts, and the form the words were found in. */
@@ -191,6 +201,8 @@ export interface Snapshot {
   history: HistoryResponse | null;
   /** How often the user has played the songs of the album that is open. */
   playCounts: Record<string, number>;
+  /** Everything the NAS has by the artist whose page is open. */
+  artist: ArtistView | null;
   /** NAS songs kept on this device to play with no connection. */
   offline: OfflineView;
   /** The user's other devices that have the player open, and what each is playing (remote control). */
@@ -254,7 +266,7 @@ class PlayerStore {
     playing: false, duration: 0, offset: 0, ...loadSettings(), notice: '',
     view: 'library', page: { kind: 'home' }, library: { state: 'idle', albums: [], scanning: false }, album: null, libraryQuery: '', searchTracks: [], searchLyrics: [],
     pairing: START_PAIRING, nasState: 'idle', nasFolder: null, songsOpen: false, lyricsFromFor: null, choosingLines: false, chosenLines: [], songsTab: START_PAIRING ? 'folders' : 'device', source: { kind: 'device' },
-    playlists: START_PAIRING ? loadPlaylists(START_PAIRING.base) : [], openPlaylist: null, playlistsShared: false, user: START_PAIRING?.user ?? null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, offline: { sets: [], ids: [], busy: null, use: null }, devices: [], live: false, rooms: [], sharing: false, privateSession: loadPrivateSession(), listeners: 0, joined: null, volume: loadVolume(), muted: false, canSetVolume: volumeCanBeSet(), mixing: false, canMix: mixerPossible(), canGapless: enginePossible(), canCast: castPossible(), casting: '', canAirplay: false, pendingPair: null, pairError: '',
+    playlists: START_PAIRING ? loadPlaylists(START_PAIRING.base) : [], openPlaylist: null, playlistsShared: false, user: START_PAIRING?.user ?? null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, artist: null, offline: { sets: [], ids: [], busy: null, use: null }, devices: [], live: false, rooms: [], sharing: false, privateSession: loadPrivateSession(), listeners: 0, joined: null, volume: loadVolume(), muted: false, canSetVolume: volumeCanBeSet(), mixing: false, canMix: mixerPossible(), canGapless: enginePossible(), canCast: castPossible(), casting: '', canAirplay: false, pendingPair: null, pairError: '',
   };
   private listeners = new Set<() => void>();
   private source: LyricsSource | null = null;
@@ -265,6 +277,7 @@ class PlayerStore {
   private loadRun = 0;
   private browseRun = 0;
   private albumRun = 0;
+  private artistRun = 0;
   private positionTold = 0;
   private libraryTimer = 0;
   private searchTimer = 0;
@@ -576,6 +589,7 @@ class PlayerStore {
     }
     if (route.kind === 'artist') {
       this.set({ songsOpen: false, view: 'library', page: { kind: 'artist', name: route.name }, libraryQuery: '' });
+      void this.loadArtist(route.name);
       return;
     }
     if (!this.snapshot.pairing) {
@@ -651,6 +665,50 @@ class PlayerStore {
   showArtist(name: string): void {
     this.set({ view: 'library', page: { kind: 'artist', name }, libraryQuery: '', searchTracks: [], searchLyrics: [], songsOpen: false });
     this.writeRoute({ kind: 'artist', name }, 'push');
+    void this.loadArtist(name);
+  }
+
+  /** Asks the NAS for everything by an artist, then for how often the listener played each song. */
+  private async loadArtist(name: string): Promise<void> {
+    const pairing = this.snapshot.pairing;
+    const run = ++this.artistRun;
+    if (!pairing) {
+      this.set({ artist: null });
+      return;
+    }
+    if (this.snapshot.artist?.name !== name) this.set({ artist: { name, state: 'loading', tracks: [], counts: {} } });
+    try {
+      const found = await fetchArtist(pairing, name);
+      if (run !== this.artistRun || this.snapshot.pairing !== pairing) return;
+      if (!found) {
+        this.set({ artist: { name, state: 'unknown', tracks: [], counts: {} } });
+        return;
+      }
+      const tracks = artistOrder(found.tracks).map((track) => trackFromNas(track));
+      this.set({ artist: { name, state: 'ready', tracks, counts: this.snapshot.artist?.name === name ? this.snapshot.artist.counts : {} } });
+      const counts = await fetchPlayCounts(pairing, found.tracks.map((track) => track.id));
+      if (run === this.artistRun && this.snapshot.artist?.name === name) this.set({ artist: { ...this.snapshot.artist, counts } });
+    } catch {
+      // The page still shows the albums the library listed.
+      if (run === this.artistRun && this.snapshot.artist?.state === 'loading') this.set({ artist: { name, state: 'unknown', tracks: [], counts: {} } });
+    }
+  }
+
+  /** Plays everything by the artist whose page is open: from a song of theirs, else from the start, or shuffled. */
+  async playArtist(shuffle: boolean, id?: string): Promise<void> {
+    const view = this.snapshot.artist;
+    if (!view?.tracks.length) return;
+    // Each song takes its album's picture, now that the library is sure to be read.
+    const covers = new Map(this.snapshot.library.albums.map((album) => [album.path, album.cover]));
+    for (const track of view.tracks) {
+      const cover = track.nas && covers.get(albumPathOf(track.nas));
+      if (cover && !track.cover) track.cover = cover;
+    }
+    if (shuffle && !this.snapshot.shuffle) {
+      this.set({ shuffle: true });
+      this.keepSettings();
+    }
+    await this.playFrom(view.tracks, { kind: 'artist', name: view.name }, id);
   }
 
   /** Shows an album made of songs from this device (they are grouped by their album tag). */
@@ -2579,7 +2637,7 @@ class PlayerStore {
       this.stopLive = null;
       this.liveUp = false;
       this.set({
-        pairing: null, nasState: 'idle', nasFolder: null, playlists: [], openPlaylist: null, playlistsShared: false, user: null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, devices: [], live: false, rooms: [], sharing: false, listeners: 0, joined: null, songsTab: 'device',
+        pairing: null, nasState: 'idle', nasFolder: null, playlists: [], openPlaylist: null, playlistsShared: false, user: null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, artist: null, devices: [], live: false, rooms: [], sharing: false, listeners: 0, joined: null, songsTab: 'device',
         library: { state: 'idle', albums: [], scanning: false }, album: null, page: { kind: 'home' }, searchTracks: [], searchLyrics: [],
         notice: 'This device is no longer paired with the NAS. Ask its owner for a new invite.',
       });
@@ -2638,7 +2696,7 @@ class PlayerStore {
     if (!link) return;
     try {
       const pairing = await pair(link, deviceName);
-      this.set({ pairing, pendingPair: null, pairError: '', nasFolder: null, playlists: loadPlaylists(pairing.base), openPlaylist: null, user: pairing.user ?? null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, songsTab: 'folders' });
+      this.set({ pairing, pendingPair: null, pairError: '', nasFolder: null, playlists: loadPlaylists(pairing.base), openPlaylist: null, user: pairing.user ?? null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, artist: null, songsTab: 'folders' });
       void this.syncPlaylists().then(() => this.repointStored());
       void this.refreshUser();
       void this.loadShared();
@@ -2667,7 +2725,7 @@ class PlayerStore {
       this.audio.load();
     }
     this.set({
-      pairing: null, nasState: 'idle', nasFolder: null, playlists: [], openPlaylist: null, playlistsShared: false, user: null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, devices: [], live: false, rooms: [], sharing: false, listeners: 0, joined: null, songsTab: 'device',
+      pairing: null, nasState: 'idle', nasFolder: null, playlists: [], openPlaylist: null, playlistsShared: false, user: null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, artist: null, devices: [], live: false, rooms: [], sharing: false, listeners: 0, joined: null, songsTab: 'device',
       library: { state: 'idle', albums: [], scanning: false }, album: null, page: { kind: 'home' }, searchTracks: [], searchLyrics: [], view: 'library',
       ...(playingFromNas ? { currentId: null, currentTrack: null, queue: [], song: null, lyricsNames: [], songInfo: null, usInfo: null } : {}),
     });

@@ -221,6 +221,9 @@ ruby { ruby-position: over; }
 /* Nothing here may be wider than the page: with many tabs, the row of tabs scrolls by itself. */
 .library, .shelf, .library-head { min-width: 0; max-width: 100%; }
 .library-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem 2rem; }
+/* An artist's page: the name, then Play and Shuffle under it. */
+.artist-head { flex-direction: column; align-items: flex-start; gap: .75rem; }
+.artist-head .sleeve-facts { margin: .25rem 0 0; }
 .library-head .tabs { padding: 0; border-bottom: 0; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .library-head .tab { flex: none; white-space: nowrap; }
 .library-sort { margin-left: auto; background: none; font-size: .9rem; }

@@ -15,7 +15,7 @@ export type { Playlist, SavedTrack } from '../shared/playlists';
 
 /** Where a queue came from. */
 export type QueueSource = { kind: 'device' } | { kind: 'folder'; path: string } | { kind: 'playlist'; id: string } | { kind: 'search'; query: string }
-  | { kind: 'favourites' } | { kind: 'history' } | { kind: 'queue' };
+  | { kind: 'artist'; name: string } | { kind: 'favourites' } | { kind: 'history' } | { kind: 'queue' };
 
 export interface Settings {
   showRoman: boolean;
@@ -103,6 +103,7 @@ function toSource(value: unknown): QueueSource | null {
   if (value.kind === 'folder' && typeof value.path === 'string') return { kind: 'folder', path: value.path };
   if (value.kind === 'playlist' && typeof value.id === 'string') return { kind: 'playlist', id: value.id };
   if (value.kind === 'search' && typeof value.query === 'string') return { kind: 'search', query: value.query };
+  if (value.kind === 'artist' && typeof value.name === 'string') return { kind: 'artist', name: value.name };
   if (value.kind === 'favourites' || value.kind === 'history' || value.kind === 'queue') return { kind: value.kind };
   return null;
 }
