@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { smallCover } from '../library/tracks';
 import type { Track } from '../library/tracks';
 import type { SavedTrack } from '../player/persist';
 import type { Snapshot } from '../player/store';
@@ -199,6 +200,22 @@ export function QueueItems({ song, close }: { song: SavedTrack; close: () => voi
       <button type="button" className="menu-item" onClick={() => { store.enqueueSaved([song], false); close(); }}>Add to the queue</button>
     </>
   );
+}
+
+/**
+ * A playlist's face: the pictures of its first four albums in a square, or its first album's alone, or (with no
+ * picture to show) the first character of its name, as an album without a cover has.
+ */
+export function PlaylistCover({ covers, name }: { covers: string[]; name: string }) {
+  if (covers.length >= 4) {
+    return (
+      <span className="cover mosaic" aria-hidden="true">
+        {covers.slice(0, 4).map((src) => <img key={src} src={smallCover(src)} alt="" loading="lazy" decoding="async" />)}
+      </span>
+    );
+  }
+  if (covers.length) return <img className="cover" src={smallCover(covers[0])} alt="" loading="lazy" decoding="async" />;
+  return <span className="cover blank" aria-hidden="true" lang="ja">{[...name.trim()][0] ?? '太'}</span>;
 }
 
 export function SongRow({ text, current, onPlay, menu }: { text: RowText; current: boolean; onPlay: () => void; menu?: ReactNode }) {

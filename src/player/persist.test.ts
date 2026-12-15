@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_SETTINGS, KEYS, cleanLyricScale, cleanName, loadOffsets, loadPlaylists, loadPrivateSession, savePrivateSession, loadSession, loadSettings, saveOffset, savePlaylists, saveSession, saveSettings,
+  DEFAULT_SETTINGS, KEYS, cleanDescription, cleanFolder, cleanLyricScale, cleanName, loadOffsets, loadPlaylists, loadPrivateSession, savePrivateSession, loadSession, loadSettings, saveOffset, savePlaylists, saveSession, saveSettings,
   toSavedTrack, withMoved, withTracks, withoutTrack,
 } from './persist';
 import type { Playlist, SavedTrack, Store } from './persist';
@@ -162,6 +162,13 @@ describe('playlists', () => {
   it('tidy their names', () => {
     expect(cleanName('  Late   night  ')).toBe('Late night');
     expect(cleanName('   ')).toBe('Untitled playlist');
+    // A description keeps its line breaks, but not a run of empty lines or more than the NAS keeps.
+    expect(cleanDescription('  For the late train \r\nhome\n\n\n\nand back  ')).toBe('For the late train\nhome\n\nand back');
+    expect(cleanDescription(' \n ')).toBe('');
+    expect(cleanDescription('d'.repeat(400))).toHaveLength(300);
+    expect(cleanFolder('  Late   nights\n')).toBe('Late nights');
+    expect(cleanFolder('   ')).toBe('');
+    expect(cleanFolder('f'.repeat(200))).toHaveLength(80);
     expect(cleanName('x'.repeat(200))).toHaveLength(80);
   });
 });

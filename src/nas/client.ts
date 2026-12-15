@@ -155,7 +155,7 @@ export async function startScan(pairing: Pairing): Promise<ScanResponse> {
 export async function fetchPlaylists(pairing: Pairing): Promise<PlaylistsResponse | null> {
   try {
     const reply = (await (await request(pairing.base, 'playlists', {}, pairing.token)).json()) as Partial<PlaylistsResponse>;
-    return typeof reply.version === 'number' ? { version: reply.version, playlists: toPlaylists(reply.playlists) } : null;
+    return typeof reply.version === 'number' ? { version: reply.version, playlists: toPlaylists(reply.playlists), ...(reply.details === true ? { details: true as const } : {}) } : null;
   } catch (error) {
     if (error instanceof NasError && (error.status === 404 || error.status === 405)) return null;
     throw error;

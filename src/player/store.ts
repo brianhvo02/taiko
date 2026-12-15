@@ -24,7 +24,7 @@ import type { PlaylistAccess, SharedPlaylist, Transition } from '../shared/playl
 import { MAX_SHARED_QUEUE } from '../shared/api';
 import type { FavouritesResponse, HistoryResponse, InviteResponse, LiveDevice, NasUser, PlaybackState, RemoteCommand, Room, RoomState, ServerBuild } from '../shared/api';
 import {
-  cleanLyricScale, cleanName, loadOffsets, loadPendingPlays, loadPlaylistSync, loadPlaylists, loadSession, loadSettings, saveOffset, savePendingPlays, savePlaylistSync, savePlaylists, saveSession, saveSettings, withMoved, withTracks, withoutTrack,
+  cleanDescription, cleanFolder, cleanLyricScale, cleanName, loadOffsets, loadPendingPlays, loadPlaylistSync, loadPlaylists, loadSession, loadSettings, saveOffset, savePendingPlays, savePlaylistSync, savePlaylists, saveSession, saveSettings, withMoved, withTracks, withoutTrack,
   loadPrivateSession, savePrivateSession } from './persist';
 import type { Playlist, QueueSource, SavedTrack, Session } from './persist';
 import { levelFactor } from './level';
@@ -186,6 +186,8 @@ export interface Snapshot {
   openPlaylist: string | null;
   /** Whether the playlists are kept on the NAS, for all of this user's devices. */
   playlistsShared: boolean;
+  /** Whether a playlist's description and folder can be kept: the NAS says it keeps them, or it has no playlists of its own to lose them from. */
+  playlistDetails: boolean;
   /** Whose device this is, on a NAS that has users. */
   user: NasUser | null;
   /** Which build the paired NAS's server is, once it has said; null for a server from before it did. */
@@ -266,7 +268,7 @@ class PlayerStore {
     playing: false, duration: 0, offset: 0, ...loadSettings(), notice: '',
     view: 'library', page: { kind: 'home' }, library: { state: 'idle', albums: [], scanning: false }, album: null, libraryQuery: '', searchTracks: [], searchLyrics: [],
     pairing: START_PAIRING, nasState: 'idle', nasFolder: null, songsOpen: false, lyricsFromFor: null, choosingLines: false, chosenLines: [], songsTab: START_PAIRING ? 'folders' : 'device', source: { kind: 'device' },
-    playlists: START_PAIRING ? loadPlaylists(START_PAIRING.base) : [], openPlaylist: null, playlistsShared: false, user: START_PAIRING?.user ?? null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, artist: null, offline: { sets: [], ids: [], busy: null, use: null }, devices: [], live: false, rooms: [], sharing: false, privateSession: loadPrivateSession(), listeners: 0, joined: null, volume: loadVolume(), muted: false, canSetVolume: volumeCanBeSet(), mixing: false, canMix: mixerPossible(), canGapless: enginePossible(), canCast: castPossible(), casting: '', canAirplay: false, pendingPair: null, pairError: '',
+    playlists: START_PAIRING ? loadPlaylists(START_PAIRING.base) : [], openPlaylist: null, playlistsShared: false, playlistDetails: false, user: START_PAIRING?.user ?? null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, artist: null, offline: { sets: [], ids: [], busy: null, use: null }, devices: [], live: false, rooms: [], sharing: false, privateSession: loadPrivateSession(), listeners: 0, joined: null, volume: loadVolume(), muted: false, canSetVolume: volumeCanBeSet(), mixing: false, canMix: mixerPossible(), canGapless: enginePossible(), canCast: castPossible(), casting: '', canAirplay: false, pendingPair: null, pairError: '',
   };
   private listeners = new Set<() => void>();
   private source: LyricsSource | null = null;
@@ -1528,12 +1530,14 @@ class PlayerStore {
         const remote = await fetchPlaylists(pairing);
         if (this.snapshot.pairing !== pairing) return;
         if (!remote) {
-          this.set({ playlistsShared: false });
+          // The playlists live in this browser alone, so nothing can drop what is written on them.
+          this.set({ playlistsShared: false, playlistDetails: true });
           return;
         }
         const edits = this.playlistEdits;
         const merged = reconcile(this.snapshot.playlists, remote.playlists, loadPlaylistSync(pairing.base));
         let version = remote.version;
+        let details = remote.details === true;
         // What the NAS keeps can differ from what was sent: it notes when a playlist changed, and guards a linked one.
         let kept = merged.playlists;
         if (merged.push) {
@@ -1543,6 +1547,7 @@ class PlayerStore {
           if (!sent) continue;
           version = sent.version;
           kept = sent.playlists;
+          details = sent.details === true;
         }
         // A change made here while this was under way stays noted, and goes round again.
         if (edits !== this.playlistEdits) {
@@ -1552,7 +1557,7 @@ class PlayerStore {
         savePlaylistSync(pairing.base, { version, dirty: [], deleted: [] });
         savePlaylists(pairing.base, kept);
         const open = this.snapshot.openPlaylist;
-        this.set({ playlists: kept, playlistsShared: true, ...(open && !kept.some((playlist) => playlist.id === open) ? { openPlaylist: null } : {}) });
+        this.set({ playlists: kept, playlistsShared: true, playlistDetails: details, ...(open && !kept.some((playlist) => playlist.id === open) ? { openPlaylist: null } : {}) });
         return;
       }
     } catch {
@@ -1589,6 +1594,18 @@ class PlayerStore {
   removeFromPlaylist(id: string, index: number): void { this.changePlaylist(id, (playlist) => withoutLostTransitions(withoutTrack(playlist, index))); }
   moveInPlaylist(id: string, index: number, direction: 1 | -1): void { this.changePlaylist(id, (playlist) => withMoved(playlist, index, direction)); }
   renamePlaylist(id: string, name: string): void { this.changePlaylist(id, (playlist) => ({ ...playlist, name: cleanName(name) })); }
+
+  /**
+   * Writes a playlist's name, description and folder. The two are always written, empty when the listener left
+   * them so: the NAS takes a missing one for "unknown" and keeps what it had.
+   */
+  setPlaylistDetails(id: string, details: { name: string; description: string; folder: string }): void {
+    if (!this.snapshot.playlistDetails) {
+      this.renamePlaylist(id, details.name);
+      return;
+    }
+    this.changePlaylist(id, (playlist) => ({ ...playlist, name: cleanName(details.name), description: cleanDescription(details.description), folder: cleanFolder(details.folder) }));
+  }
 
   deletePlaylist(id: string): void {
     this.setPlaylists(this.snapshot.playlists.filter((playlist) => playlist.id !== id));
@@ -2637,7 +2654,7 @@ class PlayerStore {
       this.stopLive = null;
       this.liveUp = false;
       this.set({
-        pairing: null, nasState: 'idle', nasFolder: null, playlists: [], openPlaylist: null, playlistsShared: false, user: null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, artist: null, devices: [], live: false, rooms: [], sharing: false, listeners: 0, joined: null, songsTab: 'device',
+        pairing: null, nasState: 'idle', nasFolder: null, playlists: [], openPlaylist: null, playlistsShared: false, playlistDetails: false, user: null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, artist: null, devices: [], live: false, rooms: [], sharing: false, listeners: 0, joined: null, songsTab: 'device',
         library: { state: 'idle', albums: [], scanning: false }, album: null, page: { kind: 'home' }, searchTracks: [], searchLyrics: [],
         notice: 'This device is no longer paired with the NAS. Ask its owner for a new invite.',
       });
@@ -2725,7 +2742,7 @@ class PlayerStore {
       this.audio.load();
     }
     this.set({
-      pairing: null, nasState: 'idle', nasFolder: null, playlists: [], openPlaylist: null, playlistsShared: false, user: null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, artist: null, devices: [], live: false, rooms: [], sharing: false, listeners: 0, joined: null, songsTab: 'device',
+      pairing: null, nasState: 'idle', nasFolder: null, playlists: [], openPlaylist: null, playlistsShared: false, playlistDetails: false, user: null, nasBuild: null, sharedPlaylists: [], openShared: null, deviceInvite: null, favourites: null, history: null, playCounts: {}, artist: null, devices: [], live: false, rooms: [], sharing: false, listeners: 0, joined: null, songsTab: 'device',
       library: { state: 'idle', albums: [], scanning: false }, album: null, page: { kind: 'home' }, searchTracks: [], searchLyrics: [], view: 'library',
       ...(playingFromNas ? { currentId: null, currentTrack: null, queue: [], song: null, lyricsNames: [], songInfo: null, usInfo: null } : {}),
     });

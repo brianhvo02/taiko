@@ -6,7 +6,7 @@
  * Only NAS songs are kept here. Songs picked from the device are kept as files elsewhere (library/kept.ts); they
  * can't be in a playlist or a saved session.
  */
-import { toPlaylists, toSavedTracks } from '../shared/playlists';
+import { MAX_PLAYLIST_DESCRIPTION, MAX_PLAYLIST_NAME, toPlaylists, toSavedTracks } from '../shared/playlists';
 import type { Playlist, PlaylistSync, SavedTrack } from '../shared/playlists';
 import type { Repeat } from './queue';
 
@@ -242,6 +242,14 @@ export function savePendingPlays(nas: string, plays: PendingPlay[], store: Store
 }
 
 /** A playlist's name as kept: trimmed, with a fallback for an empty one, and not endless. */
+/** A playlist's description as it is kept: its line ends made plain, no more than one empty line running, trimmed and no longer than is kept. */
+export function cleanDescription(text: string): string {
+  return text.replace(/\r\n?/g, '\n').replace(/[^\S\n]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, MAX_PLAYLIST_DESCRIPTION).trim();
+}
+
+/** A folder's name as it is kept: spaces made single, trimmed, no longer than a playlist's name; '' for none. */
+export const cleanFolder = (text: string): string => text.replace(/\s+/g, ' ').trim().slice(0, MAX_PLAYLIST_NAME).trim();
+
 export const cleanName = (name: string): string => name.trim().replace(/\s+/g, ' ').slice(0, 80) || 'Untitled playlist';
 
 /** The playlist with `tracks` added at its end, leaving out songs it already has. */

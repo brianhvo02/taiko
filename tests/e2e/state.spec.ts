@@ -235,7 +235,7 @@ test('playlists: make one from a song, add to it, reorder, play through, and fin
   await expect(panel.locator('.song.list')).toContainText('Evening walk');
   await panel.locator('.song.list').click();
   await expect(rows.locator('.song-title')).toHaveText(['港の灯', 'Paper Lanterns']);
-  await panel.getByRole('button', { name: 'Rename' }).click();
+  await panel.getByRole('button', { name: 'Edit details' }).click();
   await panel.getByLabel('Playlist name').fill('Night walk');
   await panel.getByRole('button', { name: 'Save' }).click();
   await expect(panel.locator('.album-name')).toHaveText('Night walk');
@@ -246,6 +246,105 @@ test('playlists: make one from a song, add to it, reorder, play through, and fin
   await page.getByRole('button', { name: 'Playlists' }).click();
   // The NAS has been told too, so no other device is left with it.
   await expect(panel.getByText('No playlists yet.')).toContainText('Your playlists are kept on Test NAS, for all of your devices.');
+});
+
+test('a playlist has a description, a folder and a cover, and they reach the other devices', async ({ page, browser }) => {
+  type Lists = { taikoStore: { getSnapshot(): { playlists: { id: string; name: string; description?: string; folder?: string }[] }; syncPlaylists(): Promise<void>; deletePlaylist(id: string): void; createPlaylist(name: string): void } };
+  const lists = (on: Page) => on.evaluate(() => (window as unknown as Lists).taikoStore.getSnapshot().playlists.map((playlist) => [playlist.name, playlist.description ?? '', playlist.folder ?? '']).sort());
+  const sync = (on: Page) => on.evaluate(() => (window as unknown as Lists).taikoStore.syncPlaylists());
+  await pair(page, 'Details device');
+  const pairing = await page.evaluate(() => localStorage.getItem('taiko:nas') ?? '');
+  const panel = page.getByRole('complementary', { name: 'Songs' });
+
+  // A playlist of an album that has a picture, and one of nothing.
+  await page.goto('/album/Music/Midori%20Vale/Night%20Market');
+  await page.getByRole('button', { name: 'More for this album' }).click();
+  await page.getByLabel('Name for a new playlist').fill('Evening walk');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Evening walk' })).toBeVisible();
+  await page.evaluate(() => (window as unknown as Lists).taikoStore.createPlaylist('Loose ends'));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Playlists' }).click();
+  await panel.locator('.song.list', { hasText: 'Evening walk' }).click();
+
+  // Its cover is its album's picture. Its details are typed in one form, and show as typed: line breaks kept, and
+  // nothing taken for markup.
+  await expect(panel.locator('.album img.cover')).toHaveAttribute('src', /\/api\/cover\?/);
+  await panel.getByRole('button', { name: 'Edit details' }).click();
+  await expect(panel.getByLabel('Playlist name')).toHaveValue('Evening walk');
+  await panel.getByLabel('Description').fill('For the late train\n<b>home</b> 🚃');
+  await panel.getByLabel('Folder').fill('  Evenings ');
+  await panel.getByRole('button', { name: 'Save' }).click();
+  const said = panel.locator('.playlist-description');
+  await expect(said).toHaveText('For the late train\n<b>home</b> 🚃', { useInnerText: true });
+  await expect(said.locator('b')).toHaveCount(0);
+  await expect(panel.locator('.playlist-folder')).toHaveText('In Evenings');
+
+  // Listed by folder: the unfiled first, then each folder under its name.
+  await panel.getByRole('button', { name: 'All playlists' }).click();
+  await expect(panel.locator('.song.list .song-title')).toHaveText(['Loose ends', 'Evening walk']);
+  await expect(panel.getByRole('heading', { name: 'Evenings' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.goto('/');
+  await page.getByRole('tab', { name: 'Playlists' }).click();
+  const shelf = page.locator('.shelf');
+  await expect(shelf.locator('.tile-title')).toHaveText(['Loose ends', 'Evening walk']);
+  await expect(shelf.locator('.tile').first().locator('.cover.blank')).toHaveText('L');
+  const filed = shelf.getByRole('region', { name: 'Evenings' });
+  await expect(filed.locator('.tile-title')).toHaveText(['Evening walk']);
+  await expect(filed.locator('.tile img.cover')).toHaveAttribute('src', /\/api\/cover\?/);
+  await filed.locator('.tile').click();
+  await expect(panel.locator('.album-name')).toHaveText('Evening walk');
+
+  // On another of the listener's devices.
+  await page.waitForTimeout(700);
+  await sync(page);
+  const other = await (await browser.newContext()).newPage();
+  await other.addInitScript((saved) => localStorage.setItem('taiko:nas', saved), pairing);
+  await other.goto('/');
+  await expect.poll(() => lists(other)).toEqual([['Evening walk', 'For the late train\n<b>home</b> 🚃', 'Evenings'], ['Loose ends', '', '']]);
+  // Cleared there, the description is gone here too, and stays gone; the folder stays.
+  await other.getByRole('button', { name: 'Playlists' }).click();
+  const second = other.getByRole('complementary', { name: 'Songs' });
+  await second.locator('.song.list', { hasText: 'Evening walk' }).click();
+  await expect(second.locator('.playlist-description')).toContainText('For the late train');
+  await second.getByRole('button', { name: 'Edit details' }).click();
+  await second.getByLabel('Description').fill('');
+  await second.getByRole('button', { name: 'Save' }).click();
+  await expect(second.locator('.playlist-description')).toHaveCount(0);
+  await expect.poll(async () => { await sync(other); await sync(page); return lists(page); }).toEqual([['Evening walk', '', 'Evenings'], ['Loose ends', '', '']]);
+  await sync(other);
+  await sync(page);
+  expect(await lists(other)).toEqual([['Evening walk', '', 'Evenings'], ['Loose ends', '', '']]);
+
+  // A NAS from before it kept them: the playlist can be renamed, and nothing more is offered.
+  const old = await (await browser.newContext()).newPage();
+  await old.addInitScript((saved) => localStorage.setItem('taiko:nas', saved), pairing);
+  await old.route('**/api/playlists', async (route) => {
+    const reply = await route.fetch();
+    const { details: _details, ...before } = await reply.json();
+    await route.fulfill({ response: reply, json: before });
+  });
+  await old.goto('/');
+  await old.getByRole('button', { name: 'Playlists' }).click();
+  const third = old.getByRole('complementary', { name: 'Songs' });
+  await third.locator('.song.list', { hasText: 'Evening walk' }).click();
+  await expect(third.locator('.playlist-folder')).toHaveText('In Evenings');
+  await expect(third.getByRole('button', { name: 'Edit details' })).toHaveCount(0);
+  await third.getByRole('button', { name: 'Rename' }).click();
+  await expect(third.getByLabel('Playlist name')).toBeVisible();
+  await expect(third.getByLabel('Description')).toHaveCount(0);
+  await expect(third.getByLabel('Folder')).toHaveCount(0);
+
+  // Left as it was found.
+  await page.evaluate(() => {
+    const { taikoStore } = window as unknown as Lists;
+    for (const playlist of taikoStore.getSnapshot().playlists) taikoStore.deletePlaylist(playlist.id);
+  });
+  await expect.poll(async () => { await sync(page); await sync(other); return lists(other); }).toEqual([]);
+  // (Left open, these would still be two of the owner's devices to the tests that follow.)
+  await other.context().close();
+  await old.context().close();
 });
 
 test('playlists are shared through the NAS: what one device makes, changes and deletes reaches another', async ({ page, browser }) => {
@@ -279,7 +378,7 @@ test('playlists are shared through the NAS: what one device makes, changes and d
 
   // Renamed on the second, and one more made there while the first makes one of its own: all three end up on both.
   await second.locator('.song.list', { hasText: 'Shared walk' }).click();
-  await second.getByRole('button', { name: 'Rename' }).click();
+  await second.getByRole('button', { name: 'Edit details' }).click();
   await second.getByLabel('Playlist name').fill('Renamed walk');
   await second.getByRole('button', { name: 'Save' }).click();
   await page.evaluate(() => (window as unknown as { taikoStore: { createPlaylist(name: string): void } }).taikoStore.createPlaylist('From the first'));

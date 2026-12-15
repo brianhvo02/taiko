@@ -75,7 +75,7 @@ h1, h2, h3, p, dl, dd { margin: 0; }
 .icon-button:disabled { color: var(--rule); cursor: default; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; }
 .notice { color: var(--alert); }
-input[type="text"], input[type="url"], input[type="search"], select {
+input[type="text"], input[type="url"], input[type="search"], select, textarea {
   background: var(--night-raised);
   border: 1px solid var(--rule);
   border-radius: var(--corner);
@@ -245,6 +245,9 @@ ruby { ruby-position: over; }
 .tile { display: grid; gap: .1rem; width: 100%; padding: 0; background: none; border: 0; text-align: left; cursor: pointer; line-height: 1.35; }
 .cover { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 3px; background: var(--night-raised); }
 /* An album with no picture shows the first character of its name, as a spine would. */
+/* A playlist's cover: its first four albums' pictures, two by two. */
+.cover.mosaic { display: grid; grid-template-columns: 1fr 1fr; overflow: hidden; }
+.cover.mosaic img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
 .cover.blank { display: grid; place-items: center; border: 1px solid var(--rule); color: var(--unsung); font-family: var(--lyric-face); font-weight: 700; font-size: 2.5rem; container-type: inline-size; }
 .tile .cover { margin-bottom: .5rem; transition: opacity .15s; }
 .tile:hover .cover { opacity: .82; }
@@ -734,6 +737,15 @@ body.floating .part-name { padding-top: 0; }
 .album .actions { gap: .5rem; }
 .album .menu-form { padding: 0; }
 .folder-cover { width: 6rem; height: 6rem; object-fit: cover; border-radius: 3px; display: block; background: var(--night); }
+/* What a playlist is for, as its owner typed it: line breaks kept. */
+.playlist-description { margin: 0; white-space: pre-line; overflow-wrap: anywhere; color: var(--quiet); font-size: var(--small); line-height: 1.5; }
+.playlist-folder { margin: 0; color: var(--unsung); font-size: var(--small); }
+.details-form { display: grid; gap: .6rem; }
+.details-form label { display: grid; gap: .2rem; font-size: var(--small); color: var(--quiet); }
+.details-form textarea { font: inherit; color: inherit; resize: vertical; min-height: 4.5em; line-height: 1.4; }
+/* A playlist's cover sits at the top of its details, however many lines they run to. */
+.album.playlist { align-items: start; }
+.album .cover.blank { font-size: 2rem; }
 .album-name { font-family: var(--lyric-face); font-weight: 700; font-size: var(--large); line-height: 1.3; overflow-wrap: anywhere; }
 
 /* On a wide screen the open Songs panel sits beside the player, not over its controls. */

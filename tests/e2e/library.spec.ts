@@ -108,7 +108,7 @@ test('searches albums, artists and songs by any of their names, and adds an albu
   await expect(page.getByRole('status').filter({ hasText: 'Shore' })).toContainText('Made Shore with 1 song.');
   await page.locator('.crumbs').getByRole('button', { name: 'Library' }).click();
   await page.getByRole('tab', { name: 'Playlists' }).click();
-  await expect(page.locator('.names .name-row')).toContainText(['Shore']);
+  await expect(page.locator('.shelf .tile-title')).toContainText(['Shore']);
 });
 
 test('finds a song by a line of its lyrics, and plays it from that line', async ({ page }) => {

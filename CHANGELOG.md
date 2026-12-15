@@ -14,10 +14,12 @@ There are two channels. **Stable** is <https://taiko-player.pages.dev>; it chang
 - **Private session:** a switch in Options that keeps what you play out of your history, until you turn it off or close the tab. Nobody can listen along while it is on.
 - **Search by lyrics:** type a few words of a song, as written, romanized or translated, and the library's search finds the songs on your NAS that have them; pressing one plays it from that line.
 - **Fuller artist pages:** an artist's page can play or shuffle everything by them, and shows the songs of theirs you play most, the other albums they appear on, and your playlists that hold them.
+- **Playlists with a face:** a playlist can have a description and be filed under a folder, and shows a cover made from its first albums. The Playlists shelf lists them as tiles, folder by folder.
 
 ### For self-hosters
 
 - Search by lyrics and the new parts of an artist's page need the server updated (`npm run server:deploy`); until then the player looks as it did. The library scan now also reads the lyrics files beside each song and keeps their lines in memory: the first scan after each start of the server takes a little longer, and the server uses about 10 MB more memory for every thousand songs that have lyrics.
+- Descriptions and folders for playlists are offered only once the server is updated, since an older one would drop them. Ringobushi needs no change: a playlist written without the two keeps what the NAS has.
 
 ## 1.0.0 — 2026-12-14
 

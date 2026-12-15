@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type { ReactNode } from 'react';
+import { playlistCovers, playlistsByFolder } from '../library/playlist-cover';
 import { albumPathOf } from '../library/tracks';
 import type { Track } from '../library/tracks';
 import type { QueueSource, SavedTrack } from '../player/persist';
@@ -7,7 +8,7 @@ import type { Snapshot } from '../player/store';
 import { albumKey, sharedKey, store } from '../player/store';
 import type { NasAlbum } from '../shared/api';
 import { otherForms, qualityOf, sizeOf, formatTime } from './format';
-import { AddToPlaylist, ForgetSongs, HEART, HEART_ON, KeepButton, QueueItems, playlistsKept, LIST, NOTE, RowMenu, SongRow, hasLyrics, rowText } from './rows';
+import { AddToPlaylist, ForgetSongs, HEART, HEART_ON, KeepButton, PlaylistCover, QueueItems, playlistsKept, LIST, NOTE, RowMenu, SongRow, hasLyrics, rowText } from './rows';
 
 /**
  * The library: the albums the NAS has read from its tagged music, their artists, the playlists, and the songs
@@ -93,11 +94,11 @@ function Cover({ src, name }: { src: string | null | undefined; name: string }) 
     : <span className="cover blank" aria-hidden="true" lang="ja">{[...name.trim()][0] ?? '太'}</span>;
 }
 
-function Tile({ cover, title, detail, onOpen }: { cover: string | null | undefined; title: string; detail: string; onOpen: () => void }) {
+function Tile({ cover, art, title, detail, onOpen }: { cover?: string | null; art?: ReactNode; title: string; detail: string; onOpen: () => void }) {
   return (
     <li>
       <button type="button" className="tile" onClick={onOpen}>
-        <Cover src={cover} name={title} />
+        {art ?? <Cover src={cover} name={title} />}
         <span className="tile-title">{title}</span>
         <span className="tile-detail">{detail}</span>
       </button>
@@ -637,26 +638,39 @@ function Home({ snap }: { snap: Snapshot }) {
           {shown === 'playlists' && (
             <>
               {snap.playlists.length === 0 && snap.sharedPlaylists.length === 0 && <p className="library-note">No playlists yet. Add a song or an album to a new one from the button at the end of its row. {playlistsKept(snap)}</p>}
-              <ul className="names">
-                {snap.playlists.map((playlist) => (
-                  <li key={playlist.id}>
-                    <button type="button" className="name-row with-lead" onClick={() => { store.showPlaylist(playlist.id); store.openSongs('playlists'); }}>
-                      <span className="name-row-lead">{LIST}</span>
-                      <span className="name-row-title">{playlist.name}</span>
-                      <span className="name-row-detail">{count(playlist.tracks.length, 'song')}</span>
-                    </button>
-                  </li>
-                ))}
-                {snap.sharedPlaylists.map((playlist) => (
-                  <li key={sharedKey(playlist)}>
-                    <button type="button" className="name-row with-lead" onClick={() => { store.showShared(sharedKey(playlist)); store.openSongs('playlists'); }}>
-                      <span className="name-row-lead">{LIST}</span>
-                      <span className="name-row-title">{playlist.name}</span>
-                      <span className="name-row-detail">{playlist.owner.name}'s, {count(playlist.tracks.length, 'song')}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              {/* The listener's own, the unfiled first and then folder by folder; then other people's. */}
+              {playlistsByFolder(snap.playlists).map((group) => {
+                const tiles = (
+                  <ul className="tiles">
+                    {group.playlists.map((playlist) => (
+                      <Tile
+                        key={playlist.id}
+                        art={<PlaylistCover covers={playlistCovers(playlist.tracks, library.albums)} name={playlist.name} />}
+                        title={playlist.name}
+                        detail={count(playlist.tracks.length, 'song')}
+                        onOpen={() => { store.showPlaylist(playlist.id); store.openSongs('playlists'); }}
+                      />
+                    ))}
+                  </ul>
+                );
+                return group.folder ? <section key={group.folder} aria-label={group.folder}><h2>{group.folder}</h2>{tiles}</section> : <Fragment key="">{tiles}</Fragment>;
+              })}
+              {snap.sharedPlaylists.length > 0 && (
+                <section aria-label="From other people">
+                  <h2>From other people</h2>
+                  <ul className="tiles">
+                    {snap.sharedPlaylists.map((playlist) => (
+                      <Tile
+                        key={sharedKey(playlist)}
+                        art={<PlaylistCover covers={playlistCovers(playlist.tracks, library.albums)} name={playlist.name} />}
+                        title={playlist.name}
+                        detail={`${playlist.owner.name}'s, ${count(playlist.tracks.length, 'song')}`}
+                        onOpen={() => { store.showShared(sharedKey(playlist)); store.openSongs('playlists'); }}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              )}
               {snap.playlists.length > 0 && <p className="library-foot">{playlistsKept(snap)}</p>}
             </>
           )}

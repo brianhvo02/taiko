@@ -1,14 +1,15 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { LiveDevice } from '../shared/api';
+import { playlistCovers, playlistsByFolder } from '../library/playlist-cover';
 import { smallCover } from '../library/tracks';
 import type { Snapshot, SongsTab } from '../player/store';
 import { playlistKey, sharedKey, store } from '../player/store';
-import { transitionKey } from '../shared/playlists';
+import { MAX_PLAYLIST_DESCRIPTION, MAX_PLAYLIST_NAME, transitionKey } from '../shared/playlists';
 import type { AppleLink, PlaylistAccess, Transition } from '../shared/playlists';
 import { TransitionDialog } from './TransitionDialog';
 import { canPickFolder, formatTime, pickFiles } from './format';
-import { ACCESS, AddToPlaylist, FOLDER, ForgetSongs, KeepButton, NOTE, QueueItems, playlistsKept, LIST, RowMenu, SongRow, hasLyrics, rowText } from './rows';
+import { ACCESS, AddToPlaylist, FOLDER, ForgetSongs, KeepButton, NOTE, PlaylistCover, QueueItems, playlistsKept, LIST, RowMenu, SongRow, hasLyrics, rowText } from './rows';
 
 /** The paired NAS, folder by folder. A folder of songs plays through as an album. */
 function Folders({ snap, wanted, onChosen }: { snap: Snapshot; wanted: string; onChosen: () => void }) {
@@ -82,9 +83,11 @@ function SharedView({ snap, at, wanted, onChosen }: { snap: Snapshot; at: string
         <button className="text-button" type="button" onClick={() => store.showShared(null)}>All playlists</button>
         <span aria-hidden="true"> / </span>{playlist.name}
       </nav>
-      <div className="album no-cover">
+      <div className="album playlist">
+        <PlaylistCover covers={playlistCovers(playlist.tracks, snap.library.albums)} name={playlist.name} />
         <div className="album-text">
           <div className="album-name">{playlist.name}</div>
+          {playlist.description && <p className="playlist-description">{playlist.description}</p>}
           <p className="whose">{playlist.owner.name}'s playlist. {open ? 'You can add songs to it, reorder them and remove them.' : 'You can play it; only they can change it.'}</p>
           <div className="actions">
             <button className="plain-button primary-button" type="button" disabled={!count} onClick={() => { void store.playShared(at); onChosen(); }}>Play</button>
@@ -153,7 +156,8 @@ function AppleLinkNote({ link }: { link: AppleLink }) {
 /** One playlist: its songs in order, to play, reorder and remove, and the playlist itself to rename or delete. */
 function PlaylistView({ snap, id, wanted, onChosen }: { snap: Snapshot; id: string; wanted: string; onChosen: () => void }) {
   const playlist = snap.playlists.find((candidate) => candidate.id === id);
-  const [renaming, setRenaming] = useState<string | null>(null);
+  // The details as they are being typed, while the form is open.
+  const [editing, setEditing] = useState<{ name: string; description: string; folder: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
   // The song whose join with the one after it is being shaped.
   const [shaping, setShaping] = useState<number | null>(null);
@@ -166,16 +170,44 @@ function PlaylistView({ snap, id, wanted, onChosen }: { snap: Snapshot; id: stri
         <button className="text-button" type="button" onClick={() => store.showPlaylist(null)}>All playlists</button>
         <span aria-hidden="true"> / </span>{playlist.name}
       </nav>
-      <div className="album no-cover">
+      <div className="album playlist">
+        <PlaylistCover covers={playlistCovers(playlist.tracks, snap.library.albums)} name={playlist.name} />
         <div className="album-text">
-          {renaming === null ? <div className="album-name">{playlist.name}</div> : (
-            <form className="menu-form" onSubmit={(e) => { e.preventDefault(); store.renamePlaylist(id, renaming); setRenaming(null); }}>
-              <input type="text" value={renaming} onChange={(e) => setRenaming(e.currentTarget.value)} aria-label="Playlist name" maxLength={80} autoFocus />
-              <button className="plain-button" type="submit">Save</button>
+          {editing === null ? (
+            <>
+              <div className="album-name">{playlist.name}</div>
+              {playlist.description && <p className="playlist-description">{playlist.description}</p>}
+              {playlist.folder && <p className="playlist-folder">In {playlist.folder}</p>}
+            </>
+          ) : (
+            <form className="menu-form details-form" onSubmit={(e) => { e.preventDefault(); store.setPlaylistDetails(id, editing); setEditing(null); }}>
+              <label>
+                <span>Name</span>
+                <input type="text" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.currentTarget.value })} aria-label="Playlist name" maxLength={MAX_PLAYLIST_NAME} autoFocus />
+              </label>
+              {snap.playlistDetails && (
+                <>
+                  <label>
+                    <span>Description</span>
+                    <textarea value={editing.description} onChange={(e) => setEditing({ ...editing, description: e.currentTarget.value })} maxLength={MAX_PLAYLIST_DESCRIPTION} rows={3} />
+                  </label>
+                  <label>
+                    <span>Folder</span>
+                    <input type="text" value={editing.folder} onChange={(e) => setEditing({ ...editing, folder: e.currentTarget.value })} maxLength={MAX_PLAYLIST_NAME} list="playlist-folders" />
+                  </label>
+                  <datalist id="playlist-folders">
+                    {[...new Set(snap.playlists.map((other) => other.folder ?? '').filter(Boolean))].sort().map((folder) => <option key={folder} value={folder} />)}
+                  </datalist>
+                </>
+              )}
+              <div className="actions">
+                <button className="plain-button primary-button" type="submit">Save</button>
+                <button className="plain-button" type="button" onClick={() => setEditing(null)}>Cancel</button>
+              </div>
             </form>
           )}
           {playlist.apple && <AppleLinkNote link={playlist.apple} />}
-          {deleting ? (
+          {editing !== null ? null : deleting ? (
             <div className="actions" role="alert">
               <span>Delete this playlist? Its songs stay on the NAS.</span>
               <button className="plain-button" type="button" onClick={() => store.deletePlaylist(id)}>Delete playlist</button>
@@ -184,7 +216,7 @@ function PlaylistView({ snap, id, wanted, onChosen }: { snap: Snapshot; id: stri
           ) : (
             <div className="actions">
               <button className="plain-button primary-button" type="button" disabled={!count} onClick={() => { void store.playPlaylist(id); onChosen(); }}>Play</button>
-              <button className="plain-button" type="button" onClick={() => setRenaming(playlist.name)}>Rename</button>
+              <button className="plain-button" type="button" onClick={() => setEditing({ name: playlist.name, description: playlist.description ?? '', folder: playlist.folder ?? '' })}>{snap.playlistDetails ? 'Edit details' : 'Rename'}</button>
               <button className="plain-button" type="button" onClick={() => setDeleting(true)}>Delete</button>
               <KeepButton snap={snap} at={playlistKey(id)} total={count} keep={() => void store.keepPlaylistOffline(id)} />
             </div>
@@ -238,22 +270,27 @@ function Playlists({ snap, wanted, onChosen }: { snap: Snapshot; wanted: string;
     return <SharedView key={snap.openShared} snap={snap} at={snap.openShared} wanted={wanted} onChosen={onChosen} />;
   }
   const others = snap.sharedPlaylists.filter((playlist) => !wanted || playlist.name.toLowerCase().includes(wanted) || playlist.owner.name.toLowerCase().includes(wanted));
-  const shown = snap.playlists.filter((playlist) => !wanted || playlist.name.toLowerCase().includes(wanted));
+  const shown = snap.playlists.filter((playlist) => !wanted || playlist.name.toLowerCase().includes(wanted) || (playlist.folder ?? '').toLowerCase().includes(wanted));
   return (
     <>
       {snap.playlists.length === 0 && <p className="songs-note">No playlists yet. Name one below, or add a song to a new one from its folder. {playlistsKept(snap)}</p>}
-      <ul>
-        {shown.map((playlist) => (
-          <li className="song-row" key={playlist.id}>
-            <button type="button" className="song list" onClick={() => store.showPlaylist(playlist.id)}>
-              <span className="song-lead">{LIST}<span className="sr-only">Playlist</span></span>
-              <span className="song-title">{playlist.name}</span>
-              <span className="song-detail">{ACCESS[playlist.access ?? 'private'].said}</span>
-              <span className="song-meta">{playlist.tracks.length} {playlist.tracks.length === 1 ? 'song' : 'songs'}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
+      {playlistsByFolder(shown).map((group) => (
+        <Fragment key={group.folder}>
+          {group.folder && <h3>{group.folder}</h3>}
+          <ul>
+            {group.playlists.map((playlist) => (
+              <li className="song-row" key={playlist.id}>
+                <button type="button" className="song list" onClick={() => store.showPlaylist(playlist.id)}>
+                  <span className="song-lead">{LIST}<span className="sr-only">Playlist</span></span>
+                  <span className="song-title">{playlist.name}</span>
+                  <span className="song-detail">{ACCESS[playlist.access ?? 'private'].said}</span>
+                  <span className="song-meta">{playlist.tracks.length} {playlist.tracks.length === 1 ? 'song' : 'songs'}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Fragment>
+      ))}
       <form className="new-playlist menu-form" onSubmit={(e) => { e.preventDefault(); store.createPlaylist(name); setName(''); }}>
         <input type="text" value={name} onChange={(e) => setName(e.currentTarget.value)} placeholder="New playlist" aria-label="Name for a new playlist" maxLength={80} />
         <button className="plain-button" type="submit">Create playlist</button>
