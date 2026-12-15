@@ -216,6 +216,30 @@ test("an artist's page: their albums, most played, appearances and playlists, an
   await expect(head.getByRole('button', { name: 'Play', exact: true })).toHaveCount(0);
 });
 
+test('with a NAS from before lyrics were searched and artists listed, the library works as it did', async ({ page }) => {
+  await page.route('**/library/artist?*', (route) => route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not-found"}' }));
+  await page.route('**/library/search?*', async (route) => {
+    const reply = await route.fetch();
+    const { lyrics: _lyrics, ...old } = await reply.json();
+    await route.fulfill({ response: reply, json: old });
+  });
+  await openPaired(page);
+  const search = page.getByLabel('Search your library');
+  await search.fill('see you tomorrow');
+  await expect(page.getByText('Nothing in your library matches.')).toBeVisible();
+  await search.fill('lanterns');
+  await expect(rows(page).locator('.song-title')).toHaveText(['Paper Lanterns']);
+  await search.fill('');
+
+  await page.getByRole('tab', { name: 'Artists' }).click();
+  await page.getByRole('button', { name: 'Midori Vale' }).click();
+  await expect(tiles(page)).toHaveText(['Night Market']);
+  await expect(page.locator('.library-head').getByRole('button', { name: 'Play', exact: true })).toHaveCount(0);
+  await expect(page.locator('.library').getByRole('region', { name: 'Most played' })).toHaveCount(0);
+  await tiles(page).first().click();
+  await expect(rows(page)).toHaveCount(3);
+});
+
 test('finds an album added to the NAS when asked to look for new music', async ({ page }) => {
   test.setTimeout(90_000);
   await openPaired(page);

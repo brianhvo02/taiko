@@ -416,7 +416,7 @@ describe('Library', () => {
       writeFile(path.join(root, 'Midori Vale', 'Night Market', '2.flac'), fakeFlac(['TITLE=Closing Bell', 'ARTIST=Midori Vale feat. Tin Harbor', 'ALBUM=Night Market', 'ALBUMARTIST=Midori Vale']));
       writeFile(path.join(root, 'Various', 'Harbor Lights', '1.flac'), fakeFlac(['TITLE=Gulls', 'ARTIST=Tin Harbor', 'ALBUM=Harbor Lights']));
       writeFile(path.join(root, 'Various', 'Harbor Lights', '2.flac'), fakeFlac(['TITLE=Guest Spot', 'ARTIST=Midori Vale', 'ALBUM=Harbor Lights']));
-      writeFile(path.join(root, 'AC%2FDC? #1', 'Volts', '1.flac'), fakeFlac(['TITLE=Sparks', 'ARTIST=AC/DC? #1 & 100%', 'ALBUM=Volts']));
+      writeFile(path.join(root, 'Volt%2FAmp? #1', 'Volts', '1.flac'), fakeFlac(['TITLE=Sparks', 'ARTIST=Volt/Amp? #1 & 100%', 'ALBUM=Volts']));
       writeFile(path.join(root, '緑谷', '夜市', '1.flac'), fakeFlac(['TITLE=灯籠', 'ARTIST=緑谷', 'ALBUM=夜市']));
       const lib = await scanned();
 
@@ -427,7 +427,7 @@ describe('Library', () => {
       // The whole name, not a part of it: a featured credit is another artist as far as the tags say.
       expect(by(lib, 'Tin Harbor')).toEqual(['Gulls']);
       expect(by(lib, 'Midori')).toEqual([]);
-      expect(by(lib, 'AC/DC? #1 & 100%')).toEqual(['Sparks']);
+      expect(by(lib, 'Volt/Amp? #1 & 100%')).toEqual(['Sparks']);
       expect(by(lib, '緑谷')).toEqual(['灯籠']);
       expect(by(lib, '')).toEqual([]);
       expect(by(lib, '   ')).toEqual([]);
@@ -435,7 +435,11 @@ describe('Library', () => {
 
     it('gives at most 2000 songs', async () => {
       expect(ARTIST_LIMIT).toBe(2000);
-    });
+      for (let n = 1; n <= ARTIST_LIMIT + 3; n++) writeFile(path.join(root, 'Anchor Line', `Box ${Math.ceil(n / 500)}`, `${n}.flac`), fakeFlac([`TITLE=Song ${n}`, 'ARTIST=Anchor Line', 'ALBUM=Box']));
+      const lib = await scanned();
+      expect(lib.tracks).toHaveLength(ARTIST_LIMIT + 3);
+      expect(lib.byArtist('Anchor Line')).toHaveLength(ARTIST_LIMIT);
+    }, 30_000);
   });
 
   describe('search by lyrics', () => {
@@ -528,6 +532,29 @@ describe('Library', () => {
       await lib.idle();
       expect(found(lib, 'different entirely')).toEqual([]);
       expect(lib.lyricsRead).toBe(3);
+    });
+
+    it('holds little for each song: a form that folds to itself is held once, and nothing of a file but its lines', async () => {
+      // 20 lines of 10 kana each (which fold to themselves) in a file padded far beyond them.
+      const kana = Array.from({ length: 20 }, (_, i) => `[00:${String(i).padStart(2, '0')}.00]${'あいうえおかきくけこ'.slice(i % 5)}${'さしすせそ'.slice(0, i % 5)}`).join('\n');
+      writeFile(path.join(market(), '3.lrc'), `${kana}\n${'[ar: padding]\n'.repeat(20_000)}`);
+      rmSync(path.join(market(), '1.json'));
+      rmSync(path.join(market(), '2.lrc'));
+      const lib = await scanned();
+      expect(lib.lyricsHeld()).toEqual({ songs: 1, lines: 20, chars: 20 * 10 + 19 });
+      // A line in capitals is held twice: as written, and folded.
+      writeFile(path.join(market(), '2.lrc'), '[00:05.00]ONE LAST BELL');
+      lib.scan();
+      await lib.idle();
+      expect(lib.lyricsHeld()).toEqual({ songs: 2, lines: 21, chars: 20 * 10 + 19 + 2 * 13 });
+    });
+
+    it('finds a line however many words are asked for, and the same word asked twice', async () => {
+      const lib = await scanned();
+      expect(found(lib, 'one last bell tonight tonight bell last one o l b t e a s n i g h')).toHaveLength(1);
+      expect(found(lib, 'one last bell tonight never')).toEqual([]);
+      // Past twenty different words, the rest aren't looked for.
+      expect(found(lib, `one last bell tonight ${Array.from({ length: 30 }, (_, i) => `o${'n'.repeat(i % 2)}`).join(' ')}`)).toHaveLength(1);
     });
 
     it('carries on past a lyrics file it cannot read, and keeps what it holds of a song within bounds', async () => {

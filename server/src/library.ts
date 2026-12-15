@@ -36,15 +36,75 @@ const MAX_LYRICS_BYTES = 2 * 1024 * 1024;
 /** A word in writing that doesn't space its words (kana, Han): it may be found across the spaces of a line. */
 const UNSPACED = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/;
 
-/** A line of a song as the search keeps it: its forms as written, and each folded for comparing. */
-interface IndexedLine {
-  at: number | null;
-  text: string;
-  roman: string;
-  translation: string;
+/** `searchLyrics` looks for at most this many different words of a query: the longest. */
+const MAX_LYRIC_WORDS = 20;
+
+/**
+ * A song's lines as the search keeps them, made to be small: a library of tens of thousands of songs is held in
+ * memory. Each form of the lyrics is one string with a line to a row (a line break between rows, an empty row where
+ * a line lacks the form, and an empty string when no line has it).
+ */
+interface SongLines {
+  /** When each line starts. */
+  at: (number | null)[];
+  /** As written, romanized, translated. */
+  forms: [string, string, string];
+  /** The same as the search compares them; the very same string where folding changes nothing. */
   folded: [string, string, string];
-  /** The words as written, folded, with their spaces taken out: Japanese is typed without the spaces a file may put between its words. */
+  /** The written form, folded, without the spaces inside its rows; '' unless it has both spaces and unspaced script. */
   joined: string;
+  /** The lyrics files this was read from, with their sizes and times: while it is the same, they aren't read again. */
+  signature: string;
+}
+
+/** Row `n` of a string of rows. */
+function nthRow(rows: string, n: number): string {
+  let start = 0;
+  for (let i = 0; i < n; i++) start = rows.indexOf('\n', start) + 1;
+  const end = rows.indexOf('\n', start);
+  return rows.slice(start, end < 0 ? rows.length : end);
+}
+
+/**
+ * The first row of `rows` that `holds` every word, or -1. Only the rows with the first word in them are looked at,
+ * so a song is passed over quickly.
+ */
+function rowWithAll(rows: string, words: string[], holds: (row: string, number: () => number) => boolean = (row) => words.every((word) => row.includes(word))): number {
+  let from = 0;
+  let counted = 0;
+  let countedTo = 0;
+  while (rows) {
+    const hit = rows.indexOf(words[0], from);
+    if (hit < 0) return -1;
+    const start = rows.lastIndexOf('\n', hit) + 1;
+    const next = rows.indexOf('\n', hit);
+    const end = next < 0 ? rows.length : next;
+    const number = (): number => {
+      for (let at = rows.indexOf('\n', countedTo); at >= 0 && at < start; at = rows.indexOf('\n', at + 1)) counted++;
+      countedTo = start;
+      return counted;
+    };
+    if (holds(rows.slice(start, end), number)) return number();
+    if (next < 0) return -1;
+    from = next + 1;
+  }
+  return -1;
+}
+
+/**
+ * The same for the lyrics as written, where a word in unspaced script (kana, Han) may also be found across the
+ * spaces a file puts between a line's words.
+ */
+function rowOfWritten(song: SongLines, words: string[], unspaced: boolean[]): number {
+  if (!song.joined || !unspaced.some(Boolean)) return rowWithAll(song.folded[0], words);
+  // Wherever the first word is, it is in the rows without their spaces too (taking spaces out can't hide it).
+  const through = unspaced[0] ? song.joined : song.folded[0];
+  const other = unspaced[0] ? song.folded[0] : song.joined;
+  return rowWithAll(through, words, (row, number) => {
+    const twin = nthRow(other, number());
+    const [written, joined] = unspaced[0] ? [twin, row] : [row, twin];
+    return words.every((word, index) => written.includes(word) || (unspaced[index] && joined.includes(word)));
+  });
 }
 
 /** A track's `lyrics`, from the files `listFolder` found beside it. */
@@ -173,29 +233,34 @@ function textOf(bytes: Buffer): string {
 }
 
 /**
- * The versions of one song's lyrics as one list of lines. Apple serves the same lines once per extra (a
+ * The versions of one song's lyrics as the search keeps them. Apple serves the same lines once per extra (a
  * romanization, a translation), so a line is the same line when it starts at the same time with the same words;
- * each version fills in the forms the others lack. Bounded in lines and in the length of each form.
+ * each version fills in the forms the others lack. Bounded in lines and in the length of each form. The strings
+ * made here are new ones, so nothing of a file's text stays in memory but this.
  */
-function indexedLines(versions: LyricText[][]): IndexedLine[] {
-  const byLine = new Map<string, IndexedLine>();
+function songLines(versions: LyricText[][], signature: string): SongLines {
+  const byLine = new Map<string, LyricText>();
   const cut = (text: string) => (text.length > MAX_LYRIC_CHARS ? text.slice(0, MAX_LYRIC_CHARS) : text);
   for (const version of versions) {
     for (const line of version) {
       const key = `${line.at ?? ''}\n${line.text}`;
       const had = byLine.get(key);
       if (had) {
-        if (!had.roman && line.roman) { had.roman = cut(line.roman); had.folded[1] = folded(had.roman); }
-        if (!had.translation && line.translation) { had.translation = cut(line.translation); had.folded[2] = folded(had.translation); }
-      } else if (byLine.size < MAX_LYRIC_LINES) {
-        const text = cut(line.text);
-        const roman = cut(line.roman);
-        const translation = cut(line.translation);
-        byLine.set(key, { at: line.at, text, roman, translation, folded: [folded(text), folded(roman), folded(translation)], joined: folded(text).replace(/\s+/g, '') });
-      }
+        had.roman ||= line.roman;
+        had.translation ||= line.translation;
+      } else if (byLine.size < MAX_LYRIC_LINES) byLine.set(key, { ...line });
     }
   }
-  return [...byLine.values()];
+  const lines = [...byLine.values()];
+  const rows = (form: 'text' | 'roman' | 'translation'): string => (lines.some((line) => line[form]) ? lines.map((line) => cut(line[form])).join('\n') : '');
+  const forms: SongLines['forms'] = [rows('text'), rows('roman'), rows('translation')];
+  const fold = (text: string): string => {
+    const made = folded(text);
+    return made === text ? text : made;
+  };
+  const foldedForms: SongLines['folded'] = [fold(forms[0]), fold(forms[1]), fold(forms[2])];
+  const joined = /[^\S\n]/.test(foldedForms[0]) && UNSPACED.test(foldedForms[0]) ? foldedForms[0].replace(/[^\S\n]+/g, '') : '';
+  return { at: lines.map((line) => line.at), forms, folded: foldedForms, joined, signature };
 }
 
 /** Text as the search compares it: full-width letters, ligatures and the like folded to their plain forms, in lower case. */
@@ -207,10 +272,8 @@ interface ScannedAlbum {
   album: LibraryAlbum;
   /** In file-name order, as `browse` lists them. */
   tracks: NasTrack[];
-  /** The lines of the songs that have lyrics, by track id. */
-  lines: Map<string, IndexedLine[]>;
-  /** The lyrics files those were read from. */
-  lyricFiles: string[];
+  /** The lines of the songs that have lyrics files, by track id. */
+  lines: Map<string, SongLines>;
 }
 
 interface SearchEntry {
@@ -237,10 +300,8 @@ export class Library {
   lyricsRead = 0;
 
   private searchable: SearchEntry[] = [];
-  /** Each song's lines, by track id, for the songs that have lyrics beside them. */
-  private lines = new Map<string, IndexedLine[]>();
-  /** The lines read from each lyrics file, until the file changes. */
-  private readonly lyricFiles = new Map<string, { size: number; mtimeMs: number; lines: LyricText[] }>();
+  /** Each song's lines, by track id, for the songs that have lyrics files beside them. */
+  private lines = new Map<string, SongLines>();
   private readonly byRoot = new Map<string, ScannedAlbum[]>();
   private running: Promise<void> | null = null;
   private timer: NodeJS.Timeout | null = null;
@@ -329,22 +390,43 @@ export class Library {
    * whose id is in `without` (found by name already) are left out.
    */
   searchLyrics(query: string, without: ReadonlySet<string> = new Set()): LyricMatch[] {
-    const words = folded(query).split(/\s+/).filter(Boolean);
+    // Each different word once, the longest first: they are the quickest to rule a song out.
+    const words = [...new Set(folded(query).split(/\s+/).filter(Boolean))].sort((a, b) => b.length - a.length).slice(0, MAX_LYRIC_WORDS);
     if (words.join('').length < 2) return [];
+    const unspaced = words.map((word) => UNSPACED.test(word));
     const out: LyricMatch[] = [];
     for (const track of this.tracks) {
       if (without.has(track.id)) continue;
-      const lines = this.lines.get(track.id);
-      if (!lines) continue;
-      for (const line of lines) {
-        const form = line.folded.findIndex((text, which) => text !== '' && words.every((word) => text.includes(word) || (which === 0 && UNSPACED.test(word) && line.joined.includes(word))));
-        if (form < 0) continue;
-        out.push({ track, at: line.at, line: line.text, matched: form === 1 ? line.roman : form === 2 ? line.translation : '' });
-        break;
+      const song = this.lines.get(track.id);
+      if (!song?.at.length) continue;
+      // First the song as a whole, which rules nearly every song out at once; then line by line.
+      if (!words.every((word, index) => song.folded.some((form) => form.includes(word)) || (unspaced[index] && song.joined.includes(word)))) continue;
+      let row = -1;
+      let form = 0;
+      for (let which = 0; which < 3; which++) {
+        const at = which === 0 ? rowOfWritten(song, words, unspaced) : rowWithAll(song.folded[which], words);
+        if (at >= 0 && (row < 0 || at < row)) [row, form] = [at, which];
       }
+      if (row < 0) continue;
+      out.push({ track, at: song.at[row], line: nthRow(song.forms[0], row), matched: form === 0 ? '' : nthRow(song.forms[form], row) });
       if (out.length >= LYRIC_SEARCH_LIMIT) break;
     }
     return out;
+  }
+
+  /** What the lyric search holds in memory: the songs with lines, the lines, and the characters kept for them. */
+  lyricsHeld(): { songs: number; lines: number; chars: number } {
+    let songs = 0;
+    let lines = 0;
+    let chars = 0;
+    for (const song of this.lines.values()) {
+      if (!song.at.length) continue;
+      songs++;
+      lines += song.at.length;
+      chars += song.joined.length;
+      for (let form = 0; form < 3; form++) chars += song.forms[form].length + (song.folded[form] === song.forms[form] ? 0 : song.folded[form].length);
+    }
+    return { songs, lines, chars };
   }
 
   /** The songs that carry one of these Apple song ids or one of these ISRCs, in library order, each once. */
@@ -374,10 +456,8 @@ export class Library {
     const scanned = this.roots.flatMap((root) => this.byRoot.get(root.name) ?? []).sort((a, b) => compareAlbums(a.album, b.album));
     this.albums = scanned.map((entry) => entry.album);
     this.tracks = scanned.flatMap((entry) => entry.tracks);
+    // Made afresh from what this scan found, so the lines of a song whose lyrics are gone go with them.
     this.lines = new Map(scanned.flatMap((entry) => [...entry.lines]));
-    // A lyrics file that is gone (or whose root is) is forgotten.
-    const seen = new Set(scanned.flatMap((entry) => entry.lyricFiles));
-    for (const file of this.lyricFiles.keys()) if (!seen.has(file)) this.lyricFiles.delete(file);
     this.searchable = this.tracks.map((track) => ({
       track,
       title: [track.title, track.titleRoman, track.titleEnglish].filter(Boolean).map((name) => folded(name!)).join('\n'),
@@ -430,20 +510,13 @@ export class Library {
     const read = await this.tags.readAll(files.map((file) => file.path));
     const songs: AlbumSong[] = [];
     const tracks: NasTrack[] = [];
-    const lines = new Map<string, IndexedLine[]>();
-    const lyricFiles: string[] = [];
+    const lines = new Map<string, SongLines>();
     for (let i = 0; i < files.length; i++) {
       try {
         songs.push({ tags: read[i], mtimeMs: (await stat(files[i].path)).mtimeMs });
         const track = nasTrack(here, files[i], read[i]);
         tracks.push(track);
-        const versions: LyricText[][] = [];
-        for (const file of files[i].lyrics) {
-          const found = await this.readLyrics(file.path);
-          if (found) { versions.push(found); lyricFiles.push(file.path); }
-        }
-        const indexed = indexedLines(versions);
-        if (indexed.length) lines.set(track.id, indexed);
+        if (files[i].lyrics.length) lines.set(track.id, await this.linesOf(track.id, files[i].lyrics));
       } catch {
         // Gone since the folder was listed.
       }
@@ -451,21 +524,40 @@ export class Library {
     if (!songs.length) return null;
     // When the folder was made, where the disk keeps that: retagging rewrites the songs but leaves this alone.
     const createdMs = await stat(dir).then((stats) => stats.birthtimeMs, () => 0);
-    return { album: albumOf(here.join('/'), here[here.length - 1], songs, (await findCover(dir)) !== null, createdMs), tracks, lines, lyricFiles };
+    return { album: albumOf(here.join('/'), here[here.length - 1], songs, (await findCover(dir)) !== null, createdMs), tracks, lines };
   }
 
-  /** A lyrics file's lines, read again only when the file has changed. Null when it can't be read or is too large. */
-  private async readLyrics(file: string): Promise<LyricText[] | null> {
-    try {
-      const stats = await stat(file);
-      const known = this.lyricFiles.get(file);
-      if (known && known.size === stats.size && known.mtimeMs === stats.mtimeMs) return known.lines;
-      const lines = stats.size > MAX_LYRICS_BYTES ? [] : lyricLines(textOf(await readFile(file))).slice(0, MAX_LYRIC_LINES);
-      this.lyricsRead++;
-      this.lyricFiles.set(file, { size: stats.size, mtimeMs: stats.mtimeMs, lines });
-      return lines;
-    } catch {
-      return null;
+  /**
+   * A song's lines from the lyrics files beside it. The files are read only when one of them has changed since the
+   * last scan (by size and time); one that can't be read, or is too large, adds nothing.
+   */
+  private async linesOf(trackId: string, files: FolderEntry[]): Promise<SongLines> {
+    const sizes: (number | null)[] = [];
+    const parts: string[] = [];
+    for (const file of files) {
+      try {
+        const stats = await stat(file.path);
+        sizes.push(stats.size);
+        parts.push(`${file.path}|${stats.size}|${stats.mtimeMs}`);
+      } catch {
+        sizes.push(null);
+        parts.push(`${file.path}|gone`);
+      }
     }
+    const signature = parts.join('\n');
+    const known = this.lines.get(trackId);
+    if (known?.signature === signature) return known;
+    const versions: LyricText[][] = [];
+    for (let i = 0; i < files.length; i++) {
+      const size = sizes[i];
+      if (size === null || size > MAX_LYRICS_BYTES) continue;
+      try {
+        versions.push(lyricLines(textOf(await readFile(files[i].path))));
+        this.lyricsRead++;
+      } catch {
+        // Gone, or not to be read: the song is searched by its other files.
+      }
+    }
+    return songLines(versions, signature);
   }
 }

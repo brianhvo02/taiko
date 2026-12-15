@@ -17,7 +17,7 @@ There are two channels. **Stable** is <https://taiko-player.pages.dev>; it chang
 
 ### For self-hosters
 
-- Search by lyrics and the new parts of an artist's page need the server updated (`npm run server:deploy`); until then the player looks as it did. The library scan now also reads the lyrics files beside each song, so the first scan after the update takes a little longer.
+- Search by lyrics and the new parts of an artist's page need the server updated (`npm run server:deploy`); until then the player looks as it did. The library scan now also reads the lyrics files beside each song and keeps their lines in memory: the first scan after each start of the server takes a little longer, and the server uses about 10 MB more memory for every thousand songs that have lyrics.
 
 ## 1.0.0 — 2026-12-14
 

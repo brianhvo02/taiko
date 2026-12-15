@@ -698,7 +698,7 @@ class PlayerStore {
   async playArtist(shuffle: boolean, id?: string): Promise<void> {
     const view = this.snapshot.artist;
     if (!view?.tracks.length) return;
-    // Each song takes its album's picture, now that the library is sure to be read.
+    // Each song takes its album's picture, from the albums the library has listed by now.
     const covers = new Map(this.snapshot.library.albums.map((album) => [album.path, album.cover]));
     for (const track of view.tracks) {
       const cover = track.nas && covers.get(albumPathOf(track.nas));

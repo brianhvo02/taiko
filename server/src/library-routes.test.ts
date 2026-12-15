@@ -220,6 +220,19 @@ describe('GET library/artist', () => {
     // A song on someone else's album; nothing from the root that isn't scanned.
     expect((await artist('Anchor Line')).json<ArtistResponse>().tracks.map((track) => track.title)).toEqual(['Wake']);
     expect((await artist('Nobody At All')).json()).toEqual({ tracks: [] });
+    // A name with the characters an address minds arrives whole.
+    const odd = path.join(music, 'Odd', 'Volts');
+    writeFile(path.join(odd, '1.flac'), fakeFlac(['TITLE=Sparks', 'ARTIST=Volt/Amp? #1 & 100% 緑', 'ALBUM=Volts']));
+    library.scan();
+    await library.idle();
+    try {
+      expect((await artist('Volt/Amp? #1 & 100% 緑')).json<ArtistResponse>().tracks.map((track) => track.title)).toEqual(['Sparks']);
+      expect((await artist('Volt')).json()).toEqual({ tracks: [] });
+    } finally {
+      rmSync(path.join(music, 'Odd'), { recursive: true });
+      library.scan();
+      await library.idle();
+    }
   });
 
   it('wants a name, a paired device and GET', async () => {
