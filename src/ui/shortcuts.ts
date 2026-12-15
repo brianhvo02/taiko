@@ -22,12 +22,21 @@ export const SHORTCUTS: { keys: string[]; does: string }[] = [
 ];
 
 const LETTERS: Record<string, ShortcutAction> = { p: 'previous', n: 'next', m: 'mute', l: 'favourite', s: 'shuffle', r: 'repeat', f: 'fullScreen' };
-const PLAIN: Record<string, ShortcutAction> = { ' ': 'toggle', ArrowLeft: 'back', ArrowRight: 'forward', '/': 'search', '?': 'help' };
-const SHIFTED: Record<string, ShortcutAction> = { ArrowLeft: 'previous', ArrowRight: 'next', ArrowUp: 'volumeUp', ArrowDown: 'volumeDown', '?': 'help' };
+/** Characters, read however the keyboard makes them: "/" is Shift+7 on a German keyboard. */
+const CHARACTERS: Record<string, ShortcutAction> = { ' ': 'toggle', '/': 'search', '?': 'help' };
+const ARROWS: Record<string, ShortcutAction> = { ArrowLeft: 'back', ArrowRight: 'forward' };
+const SHIFT_ARROWS: Record<string, ShortcutAction> = { ArrowLeft: 'previous', ArrowRight: 'next', ArrowUp: 'volumeUp', ArrowDown: 'volumeDown' };
 
-/** What a key press asks for, or null. Nothing with Ctrl, Cmd or Alt held: those are the browser's. */
-export function shortcutFor(event: { key: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean }): ShortcutAction | null {
+/**
+ * What a key press asks for, or null. Nothing with Ctrl, Cmd or Alt held: those are the browser's. A letter is read
+ * as typed; on a keyboard set to another alphabet (Cyrillic, kana) it is read by the key's place instead (`code`).
+ */
+export function shortcutFor(event: { key: string; code?: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean }): ShortcutAction | null {
   if (event.ctrlKey || event.metaKey || event.altKey) return null;
-  const letter = event.key.length === 1 ? LETTERS[event.key.toLowerCase()] : undefined;
-  return letter ?? (event.shiftKey ? SHIFTED[event.key] : PLAIN[event.key]) ?? null;
+  const { key } = event;
+  if (/^[a-z]$/i.test(key)) return LETTERS[key.toLowerCase()] ?? null;
+  if (key in CHARACTERS) return CHARACTERS[key];
+  const placed = Array.from(key).length === 1 && key.charCodeAt(0) > 0x7f ? /^Key([A-Z])$/.exec(event.code ?? '') : null;
+  if (placed) return LETTERS[placed[1].toLowerCase()] ?? null;
+  return (event.shiftKey ? SHIFT_ARROWS : ARROWS)[key] ?? null;
 }

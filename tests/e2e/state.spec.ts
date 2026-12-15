@@ -1268,6 +1268,33 @@ test("a private session: what is played isn't counted until it is turned off", a
   await page.getByLabel('Private session').uncheck();
   await page.keyboard.press('Escape');
   await expect(page.locator('.bar .private-mark')).toHaveCount(0);
+
+  // Asked to share and to be private in the same breath, the device ends up private and not sharing.
+  await page.evaluate(() => { const store = (window as unknown as { taikoStore: { shareListening(on: boolean): Promise<void>; setPrivateSession(on: boolean): void } }).taikoStore; void store.shareListening(true); store.setPrivateSession(true); });
+  await page.waitForTimeout(1500);
+  expect(await sharing()).toBe(false);
+
+  // Made private for the middle of a song: neither that stretch nor what was heard before it counts.
+  const at = () => page.evaluate(() => (window as unknown as { taikoStore: { position(): number } }).taikoStore.position());
+  const setPrivate = (on: boolean) => page.evaluate((to) => (window as unknown as { taikoStore: { setPrivateSession(on: boolean): void } }).taikoStore.setPrivateSession(to), on);
+  await setPrivate(false);
+  await page.goto(song);
+  await expect(page.locator('.play')).toHaveText('Play');
+  await expect.poll(total).toBe(0);
+  await seekTo(page, 0);
+  await page.locator('.play').click();
+  await expect.poll(at).toBeGreaterThan(1.2);
+  await setPrivate(true);
+  await expect.poll(at).toBeGreaterThan(3.2);
+  await setPrivate(false);
+  await expect(page.locator('.play')).toHaveText('Play', { timeout: 15_000 });
+  await page.waitForTimeout(2000);
+  await page.reload();
+  await expect.poll(total).toBe(0);
+
+  // L marks the open song a favourite.
+  await page.keyboard.press('l');
+  await expect(page.locator('.bar').getByRole('button', { name: 'Remove from favourites' })).toHaveAttribute('aria-pressed', 'true');
   // (The visit resumed where the song was left, at its end: it is heard again from the start.)
   await page.goto(song);
   await expect(page.locator('.play')).toHaveText('Play');

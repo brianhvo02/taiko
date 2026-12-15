@@ -762,6 +762,26 @@ test('the keyboard steers the player', async ({ page }) => {
   await page.keyboard.press('Shift+ArrowUp');
   expect(await volume()).toBeCloseTo(before);
 
+  // The keys still answer after the volume slider was the last thing touched, and it keeps its own arrows.
+  await page.locator('.volume input[type="range"]').focus();
+  await page.keyboard.press('n');
+  await expect(title).toHaveText('Harbour Lights');
+  await page.keyboard.press('p');
+  await expect(title).toContainText('紙の灯籠');
+  await page.locator('.volume input[type="range"]').blur();
+  // Turning a muted player down keeps the volume it had, less the step.
+  await page.keyboard.press('m');
+  await page.keyboard.press('Shift+ArrowDown');
+  expect(await volume()).toBeCloseTo(before - 0.05);
+  await expect(page.getByRole('button', { name: 'Mute', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('Shift+ArrowUp');
+  // A held Space plays or pauses once, and doesn't page the screen down.
+  expect(await page.evaluate(() => {
+    const held = new KeyboardEvent('keydown', { key: ' ', repeat: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(held);
+    return held.defaultPrevented;
+  })).toBe(true);
+
   // Shuffle and repeat.
   await page.keyboard.press('s');
   await expect(page.getByRole('button', { name: 'Shuffle' })).toHaveAttribute('aria-pressed', 'true');

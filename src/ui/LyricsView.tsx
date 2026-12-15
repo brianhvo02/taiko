@@ -195,7 +195,8 @@ export function LyricsView({ song }: { song: Song }) {
     // Following the song pauses for a moment when the listener scrolls by hand.
     const hold = () => { holdUntil = performance.now() + 4000; };
     const onKey = (e: KeyboardEvent) => {
-      if (['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown'].includes(e.key)) hold();
+      // (Shift with an arrow is the volume, not a scroll.)
+      if (!e.shiftKey && ['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown'].includes(e.key)) hold();
     };
     let seeks = store.seekCount;
     win.addEventListener('wheel', hold, { passive: true });

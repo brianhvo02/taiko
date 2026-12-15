@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SHORTCUTS, shortcutFor } from './shortcuts';
 
-const press = (key: string, held: Partial<{ shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean }> = {}) =>
+const press = (key: string, held: Partial<{ shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean; code: string }> = {}) =>
   shortcutFor({ key, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...held });
 
 describe('shortcutFor', () => {
@@ -24,6 +24,26 @@ describe('shortcutFor', () => {
       expect(press(key)).toBe(action);
       expect(press(key.toUpperCase(), { shiftKey: true })).toBe(action);
     }
+  });
+
+  it('reads a character however the keyboard makes it', () => {
+    // "/" is Shift+7 on a German keyboard; Space is Space with Shift held or not.
+    expect(press('/', { shiftKey: true })).toBe('search');
+    expect(press(' ', { shiftKey: true })).toBe('toggle');
+  });
+
+  it('reads a letter by its place on the keyboard when the layout types another alphabet', () => {
+    expect(press('т', { code: 'KeyN' })).toBe('next');
+    expect(press('ｍ', { code: 'KeyM' })).toBe('mute');
+    expect(press('т', { code: 'KeyN', ctrlKey: true })).toBeNull();
+    // A Latin letter is taken as typed: on a French keyboard the key in Q's place types A.
+    expect(press('a', { code: 'KeyQ' })).toBeNull();
+    expect(press('m', { code: 'Semicolon' })).toBe('mute');
+  });
+
+  it('has a row in the list for every key it reads', () => {
+    const shown = SHORTCUTS.flatMap((row) => row.keys).join(' ');
+    for (const cap of ['Space', '←', '→', 'N', 'P', 'Shift ↑', 'Shift ↓', 'M', 'L', 'S', 'R', 'F', '/', '?', 'Esc']) expect(shown).toContain(cap);
   });
 
   it('leaves the plain up and down arrows to the page', () => {

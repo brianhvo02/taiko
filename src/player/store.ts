@@ -1800,6 +1800,9 @@ class PlayerStore {
         const mine = event.rooms.find((room) => room.id === this.myDevice);
         const was = this.snapshot.joined;
         this.set({ rooms: event.rooms.filter((room) => room.id !== this.myDevice), sharing: mine !== undefined, listeners: mine?.listeners ?? 0, joined: event.joined });
+        // A private session and sharing never go together, however the two came about (a request that crossed the
+        // switch, a stop that didn't reach the NAS, another tab of this browser): the sharing is ended.
+        if (mine !== undefined && this.snapshot.privateSession) void this.shareListening(false);
         // The one this device was listening along with has stopped sharing: the music here carries on by itself.
         if (was && !event.joined && this.wasFollowing === was) this.set({ notice: 'They stopped sharing. Your music carries on from here.' });
         this.wasFollowing = event.joined;
@@ -1895,6 +1898,9 @@ class PlayerStore {
   setPrivateSession(on: boolean): void {
     savePrivateSession(on);
     this.set({ privateSession: on });
+    // What was heard of the open song so far is on the other side of the switch: it doesn't count.
+    this.heard = 0;
+    this.heardFrom = -1;
     if (on && this.snapshot.sharing) void this.shareListening(false);
   }
 
@@ -1905,7 +1911,9 @@ class PlayerStore {
     const pairing = this.snapshot.pairing;
     if (!pairing || (on && this.snapshot.privateSession)) return;
     if (!(await shareRoom(pairing, on))) {
-      this.set({ notice: "Can't reach the NAS to change that. Try again in a moment." });
+      this.set({ notice: !on && this.snapshot.privateSession
+        ? "Can't reach the NAS to stop others listening along: they still can. It will be tried again."
+        : "Can't reach the NAS to change that. Try again in a moment." });
       return;
     }
     // Those who join are told the song and its place straight away.

@@ -74,7 +74,12 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       const tag = target.tagName;
-      const typing = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || target.isContentEditable;
+      // What kind of field has the keyboard, if any: one for typing in takes every key; a slider keeps the keys that
+      // move it, and a checkbox or a button keeps Space.
+      const kind = tag === 'INPUT' ? (target as HTMLInputElement).type : '';
+      const slider = kind === 'range';
+      const pressed = kind === 'checkbox' || kind === 'radio' || tag === 'BUTTON';
+      const typing = (tag === 'INPUT' && !slider && !pressed) || tag === 'SELECT' || tag === 'TEXTAREA' || target.isContentEditable;
       // (While lines are being chosen to share, Escape only ends the choosing.)
       if (e.key === 'Escape') {
         if (shortcutsOpenRef.current) setShortcutsOpen(false);
@@ -85,22 +90,22 @@ export function App() {
       if (!action) return;
       // Under a dialog the keys rest, but for the list of them putting itself away.
       if (document.querySelector('.scrim') && !(action === 'help' && shortcutsOpenRef.current)) return;
-      // A held key repeats only what is meant to be held: moving through the song, and the volume.
-      if (e.repeat && !['back', 'forward', 'volumeUp', 'volumeDown'].includes(action)) return;
+      const held = ['back', 'forward', 'volumeUp', 'volumeDown'].includes(action);
+      if (slider && held) return;
+      if (pressed && action === 'toggle') return;
+      // A held key repeats only what is meant to be held: moving through the song, and the volume. (The others are
+      // still taken, or a held Space would page the screen down.)
+      if (e.repeat && !held) { e.preventDefault(); return; }
       const snap = store.getSnapshot();
       const playing = snap.currentTrack !== null;
       switch (action) {
-        case 'toggle':
-          // Space on a button presses the button.
-          if (tag === 'BUTTON') return;
-          store.toggle();
-          break;
+        case 'toggle': store.toggle(); break;
         case 'back': store.seek(store.position() - 5); break;
         case 'forward': store.seek(store.position() + 5); break;
         case 'previous': if (playing) store.step(-1); break;
         case 'next': if (playing && store.canGoNext()) store.step(1); break;
-        case 'volumeUp': if (snap.canSetVolume) store.setVolume((snap.muted ? 0 : snap.volume) + 0.05); break;
-        case 'volumeDown': if (snap.canSetVolume) store.setVolume((snap.muted ? 0 : snap.volume) - 0.05); break;
+        case 'volumeUp': if (snap.canSetVolume) store.setVolume(snap.volume + 0.05); break;
+        case 'volumeDown': if (snap.canSetVolume) store.setVolume(snap.volume - 0.05); break;
         case 'mute': if (snap.canSetVolume) store.toggleMute(); break;
         case 'favourite': if (snap.favourites && snap.currentTrack?.nas) void store.toggleFavouriteSong(snap.currentTrack); break;
         case 'shuffle': if (playing) store.toggleShuffle(); break;
