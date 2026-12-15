@@ -326,7 +326,7 @@ ruby { ruby-position: over; }
 .lyrics.duet .line[data-side="end"] { margin-left: auto; }
 /* Backing vocals: under the line they are sung with, smaller, filling as they are sung. */
 .bg { font-size: .66em; margin-top: .35em; }
-.line > .bg > span { display: block; }
+.bg > span { display: block; }
 .bg .roman { font-size: max(.6em, .875rem); }
 @media (hover: hover) { .lyrics:not(.still) .line:hover { opacity: 1; } }
 /* Lines that a press doesn't move the song to are plain text. */
@@ -355,8 +355,10 @@ ruby { ruby-position: over; }
 /* The bar shown while lines are chosen to share: above the transport, or at the foot of the full-screen lyrics. */
 .share-bar {
   position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
+  left: var(--gutter);
+  right: var(--gutter);
+  width: fit-content;
+  margin-inline: auto;
   bottom: calc(var(--bar-height) + 1.25rem);
   z-index: 5;
   display: flex;
@@ -364,7 +366,6 @@ ruby { ruby-position: over; }
   flex-wrap: wrap;
   justify-content: center;
   gap: .75rem;
-  max-width: calc(100% - 2 * var(--gutter));
   padding: .6rem .9rem;
   background: var(--night-raised, var(--night));
   border: 1px solid var(--brass);
@@ -533,7 +534,9 @@ ruby { ruby-position: over; }
 .focus .bar { opacity: 0; pointer-events: none; transition: opacity .4s; }
 .focus.awake .bar, .focus.awake .focus-head, .focus .bar:focus-within, .focus-head:focus-within { opacity: 1; pointer-events: auto; }
 .focus .toast { display: none; }
-.focus .share-bar { bottom: 1.25rem; }
+.focus .share-bar { bottom: 1.25rem; transition: bottom .2s; }
+/* While the controls show, the bar stands above them. */
+.focus.awake .share-bar, .focus:has(.bar:focus-within) .share-bar { bottom: calc(var(--bar-height) + 1.25rem); }
 @media (prefers-reduced-motion: reduce) { .focus-ground, .focus-head, .focus .bar { transition: none; } }
 /* The lyrics in a small window of their own: the song's name, then the lyrics, sized for a glance. */
 body.floating { margin: 0; background: var(--night); color: var(--hide); }

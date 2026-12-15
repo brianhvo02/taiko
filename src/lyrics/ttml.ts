@@ -84,11 +84,11 @@ export function parseTime(value: string | null): number {
 
 const isBackground = (el: Element): boolean => el.getAttribute('ttm:role') === 'x-bg';
 
-/** What to read of a line: its own words (`main`), or only the backing vocals inside it (`background`). */
-type Layer = 'main' | 'background';
+/** What to read of a line: its own words (`main`), only the backing vocals inside it (`background`), or both as one row (`all`). */
+type Layer = 'main' | 'background' | 'all';
 
 function pieces(node: Element, begin: number, end: number, layer: Layer = 'main', out: Piece[] = [], inside = false): Piece[] {
-  const wanted = layer === 'main' || inside;
+  const wanted = layer !== 'background' || inside;
   for (const child of Array.from(node.childNodes)) {
     if (child.nodeType === 3) {
       if (!wanted) continue;
@@ -175,7 +175,8 @@ export function songFromDoc(doc: Document): Song {
       begin: Math.min(begin, ...times),
       end: Math.max(lineEnd, ...times),
       original,
-      roman: romanEntry ? trimmed(pieces(romanEntry, begin, lineEnd)) : null,
+      // A romanization that marks backing vocals the line itself doesn't keeps them in its row, or they would be lost.
+      roman: romanEntry ? trimmed(pieces(romanEntry, begin, lineEnd, behind.length ? 'main' : 'all')) : null,
       translation: translationByKey.get(key) ?? '',
       side: first !== undefined && agent !== first && people.has(agent) ? 'end' : 'start',
       background: behind.length ? { original: behind, roman: behindRoman.length ? behindRoman : null } : null,

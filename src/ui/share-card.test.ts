@@ -67,6 +67,13 @@ describe('layoutCard', () => {
     expect(rows.map((row) => row.text).join('')).toBe(text);
   });
 
+  it('keeps a word with accents, or in another alphabet, whole', () => {
+    const text = 'corazón señorita déjà привет мир καλημέρα 안녕하세요 corazón señorita déjà привет мир';
+    const rows = layoutCard([{ text, translation: '' }], measure);
+    expect(rows.length).toBeGreaterThan(1);
+    expect(rows.map((row) => row.text).join(' ')).toBe(text);
+  });
+
   it('breaks inside one very long word', () => {
     const text = 'a'.repeat(60);
     const rows = layoutCard([{ text, translation: '' }], measure);

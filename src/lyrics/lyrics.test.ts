@@ -215,6 +215,14 @@ describe('singers and backing vocals', () => {
     expect(lines[0].background?.roman).toEqual([{ kind: 'word', text: '(aa)', begin: 5, end: 7.5 }]);
   });
 
+  it('keeps romanized backing words in the line when only the romanization marks them', () => {
+    const plain = `<p begin="2.000" end="6.000" itunes:key="L1">${word('2.000', '4.000', '紙の')}${word('4.000', '6.000', '(ああ)')}</p>`;
+    const roman = `<transliterations><transliteration xml:lang="ja-Latn"><text for="L1"><span xmlns="http://www.w3.org/ns/ttml" begin="2.000" end="4.000">kami no</span> <span xmlns="http://www.w3.org/ns/ttml" ttm:role="x-bg"><span begin="4.000" end="6.000">(aa)</span></span></text></transliteration></transliterations>`;
+    const { lines } = linesOf(doc('', plain, 'Word', roman));
+    expect(lines[0].background).toBeNull();
+    expect(text(lines[0].roman ?? [])).toBe('kami no (aa)');
+  });
+
   it('keeps a line that is only backing vocals', () => {
     const only = '<p begin="8.000" end="10.000" itunes:key="L2"><span ttm:role="x-bg"><span begin="8.000" end="10.000">(ねえ)</span></span></p>';
     const { lines } = linesOf(doc(agents(['v1', 'person']), L1 + only));

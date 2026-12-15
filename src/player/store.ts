@@ -466,7 +466,8 @@ class PlayerStore {
   /** Starts choosing lines of the open song's lyrics to share, with none chosen. */
   startChoosingLines(): void {
     if (!this.snapshot.song) return;
-    this.set({ choosingLines: true, chosenLines: [], view: 'lyrics' });
+    if (this.snapshot.view !== 'lyrics') this.showLyrics();
+    this.set({ choosingLines: true, chosenLines: [] });
   }
 
   /** Chooses a line, or lets go of one already chosen. Past `MAX_CHOSEN_LINES`, nothing more is chosen. */

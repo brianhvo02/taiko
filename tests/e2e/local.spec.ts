@@ -482,6 +482,13 @@ test('a duet puts the second singer on the right, and backing vocals fill under 
   const size = (selector: string) => lines.nth(0).locator(selector).evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   expect(await size('.bg .original')).toBeLessThan(await size(':scope > .original'));
 
+  // The romanization switch hides the backing vocals' reading with the rest.
+  await page.getByRole('button', { name: 'Options' }).click();
+  await page.getByLabel('Romanization').uncheck();
+  await page.keyboard.press('Escape');
+  await expect(lines.nth(0).locator('.bg .roman')).toBeHidden();
+  await expect(lines.nth(0).locator('.bg .original')).toBeVisible();
+
   // They fill on their own timing, and the line stays lit until they are over.
   await seekTo(page, 6.3);
   await page.getByRole('button', { name: 'Play', exact: true }).click();
@@ -523,6 +530,12 @@ test('lines can be chosen to share, five at most', async ({ page }) => {
   await expect(bar).toContainText('5 lines chosen, the most a picture holds');
   await lines.nth(7).click();
   await expect(lines.nth(7)).toHaveAttribute('aria-pressed', 'false');
+  expect(await chosenLines(page)).toEqual([2, 3, 4, 5, 6]);
+
+  // Escape that closes the options doesn't also throw the chosen lines away.
+  await page.getByRole('button', { name: 'Options' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByLabel('Press a line to go to it')).toHaveCount(0);
   expect(await chosenLines(page)).toEqual([2, 3, 4, 5, 6]);
 
   // Cancel leaves choosing, and so does Escape.
@@ -630,4 +643,90 @@ test("the picture is still made when the cover can't be read back", async ({ pag
   const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Save picture' }).click()]);
   const bytes = await readFile(await download.path());
   expect([...bytes.subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+});
+
+test('choosing lines from the library goes to the lyrics, at their address', async ({ page }) => {
+  await pick(page, 'Choose files', [lanterns(), ...versions]);
+  await expect(page.locator('.lyrics .line')).toHaveCount(3);
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Library' }).click();
+  await expect(page).toHaveURL('/');
+  await page.getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('button', { name: 'Share lines' }).click();
+  await expect(page.locator('.lyrics .line')).toHaveCount(3);
+  await expect(page).toHaveURL('/playing');
+  await expect(page.getByRole('region', { name: 'Share lines' })).toBeVisible();
+});
+
+test('the choosing bar keeps clear of the controls on the full screen, and fits a phone', async ({ page }) => {
+  await pick(page, 'Choose files', [lanterns(), ...versions]);
+  await expect(page.locator('.lyrics .line')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('button', { name: 'Share lines' }).click();
+  await page.locator('.lyrics .line').nth(0).click();
+  const bar = page.getByRole('region', { name: 'Share lines' });
+  await page.getByRole('button', { name: 'Lyrics on the full screen' }).click();
+  await expect(page.locator('.app')).toHaveClass(/\bfocus\b/);
+  await page.mouse.move(300, 300);
+  await page.mouse.move(320, 320);
+  await expect(page.locator('.bar')).toHaveCSS('opacity', '1');
+  const box = async (selector: ReturnType<typeof page.locator>) => (await selector.boundingBox())!;
+  const share = await box(bar);
+  const transport = await box(page.locator('.bar'));
+  expect(share.y + share.height).toBeLessThanOrEqual(transport.y);
+  await page.keyboard.press('f');
+
+  // On a phone the bar has the width of the screen to lay its words and buttons out in.
+  await page.setViewportSize({ width: 390, height: 800 });
+  expect((await box(bar)).height).toBeLessThan(70);
+});
+
+test('the picture is of what the switch says, however quickly it is switched', async ({ page }) => {
+  // The translation's letters take a while to arrive, as a font piece not yet fetched would.
+  await page.addInitScript(() => {
+    const real = document.fonts.load.bind(document.fonts);
+    document.fonts.load = (font: string, text?: string) => (text?.includes('Paper') ? new Promise((resolve) => setTimeout(() => resolve(real(font, text)), 600)) : real(font, text));
+  });
+  await page.reload();
+  await pick(page, 'Choose files', [lanterns(), ...versions]);
+  await page.getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('button', { name: 'Share lines' }).click();
+  await page.locator('.lyrics .line').nth(0).click();
+  await page.getByRole('button', { name: 'Make picture' }).click();
+  const canvas = page.getByRole('dialog', { name: 'Share lines' }).locator('canvas');
+  await expect(canvas).toHaveAttribute('data-drawn', 'true');
+  // The picture names the song as the catalog does, once the catalog has answered.
+  await expect(canvas).toHaveAccessibleName('A picture of the chosen line of 紙の灯籠');
+  await expect(canvas).toHaveAttribute('data-drawn', 'true');
+  const picture = () => canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL());
+  const plain = await picture();
+  await page.getByLabel('With translation').check();
+  await page.getByLabel('With translation').uncheck();
+  await expect(canvas).toHaveAttribute('data-drawn', 'true');
+  await page.waitForTimeout(1200);
+  expect(await picture()).toBe(plain);
+});
+
+test('where the browser can share a picture, the lines go to its share sheet', async ({ page }) => {
+  await page.addInitScript(() => {
+    const seen = window as unknown as { shared: { name: string; type: string; size: number; text: string } | null };
+    seen.shared = null;
+    navigator.canShare = () => true;
+    navigator.share = async (data?: ShareData) => {
+      const file = data?.files?.[0];
+      seen.shared = file ? { name: file.name, type: file.type, size: file.size, text: data?.text ?? '' } : null;
+    };
+  });
+  await page.reload();
+  await pick(page, 'Choose files', [lanterns(), ...versions]);
+  await page.getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('button', { name: 'Share lines' }).click();
+  await page.locator('.lyrics .line').nth(1).click();
+  await page.getByRole('button', { name: 'Make picture' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Share lines' });
+  await expect(dialog.locator('canvas')).toHaveAccessibleName('A picture of the chosen line of 紙の灯籠');
+  await expect(dialog.locator('canvas')).toHaveAttribute('data-drawn', 'true');
+  await dialog.getByRole('button', { name: 'Share', exact: true }).click();
+  const shared = await page.evaluate(() => (window as unknown as { shared: { name: string; type: string; size: number; text: string } | null }).shared);
+  expect(shared).toMatchObject({ name: '紙の灯籠 lyrics.png', type: 'image/png', text: '紙の灯籠, Midori Vale' });
+  expect(shared!.size).toBeGreaterThan(1000);
 });

@@ -42,7 +42,10 @@ export function ShareLyrics({ snap }: { snap: Snapshot }) {
   // Escape leaves choosing, or the picture when it is up. (App.tsx keeps the full-screen lyrics up for this press.)
   useEffect(() => {
     if (!choosing) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') store.stopChoosingLines(); };
+    const onKey = (event: KeyboardEvent) => {
+      // An Escape that closes something else (the options, a menu, another dialog) is that thing's alone.
+      if (event.key === 'Escape' && !document.querySelector('#extras, .menu, .scrim:not(.share-scrim)')) store.stopChoosingLines();
+    };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
   }, [choosing]);
@@ -64,6 +67,8 @@ export function ShareLyrics({ snap }: { snap: Snapshot }) {
 
 function ShareDialog({ snap }: { snap: Snapshot }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  /** Counts the drawings begun, so one that was overtaken while it waited doesn't paint over a newer one. */
+  const drawRun = useRef(0);
   const [withTranslation, setWithTranslation] = useState(false);
   const [canShare, setCanShare] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -81,18 +86,24 @@ function ShareDialog({ snap }: { snap: Snapshot }) {
     const canvas = canvasRef.current;
     const context = canvas?.getContext('2d');
     if (!canvas || !context || !song) return;
+    const run = ++drawRun.current;
     const lines = cardLines(song, chosenLines, withTranslation);
     const text = lines.map((line) => line.text + line.translation).join('') + title + artist + '太鼓';
     // The faces come in pieces, by script: the pieces this text needs are fetched before it is measured.
     await Promise.all(CARD_FONTS.map((font) => document.fonts.load(font, text).catch(() => [])));
     const [image, tint] = await Promise.all([cover && coverUrl ? loadImage(coverUrl) : null, coverUrl ? coverTint(coverUrl) : null]);
+    if (run !== drawRun.current) return;
     drawCard(canvas, { rows: layoutCard(lines, canvasMeasure(context)), tint, cover: image, title, artist });
   };
+
+  /** The file of the picture now drawn, made as soon as it is drawn: Safari only shares what is ready at the press. */
+  const ready = useRef<File | null>(null);
 
   /** The picture as a file. A cover that taints the canvas is left off, and the picture made again without it. */
   const file = async (): Promise<File | null> => {
     const canvas = canvasRef.current;
     if (!canvas) return null;
+    if (ready.current) return ready.current;
     let blob = await pngOf(canvas);
     if (!blob) {
       await draw(false);
@@ -105,14 +116,16 @@ function ShareDialog({ snap }: { snap: Snapshot }) {
     let current = true;
     const canvas = canvasRef.current;
     canvas?.removeAttribute('data-drawn');
-    void draw(true).then(() => {
+    ready.current = null;
+    void draw(true).then(() => file()).then((made) => {
       if (!current || !canvas) return;
+      ready.current = made;
       canvas.dataset.drawn = 'true';
       canvas.dataset.translated = String(withTranslation);
     });
     return () => { current = false; };
-    // The card is of these lines of this song; nothing else it reads changes while the dialog is up.
-  }, [song, chosenLines, withTranslation, coverUrl]);
+    // The card is of these lines of this song, under the names it goes by (which the catalog may still be fetching).
+  }, [song, chosenLines, withTranslation, coverUrl, title, artist]);
 
   // Whether this browser can hand a picture to other apps.
   useEffect(() => {
@@ -132,7 +145,7 @@ function ShareDialog({ snap }: { snap: Snapshot }) {
 
   const share = async () => {
     setProblem('');
-    const picture = await file();
+    const picture = ready.current ?? await file();
     if (!picture) return setProblem("The picture couldn't be made.");
     try {
       await navigator.share({ files: [picture], title, text: [title, artist].filter(Boolean).join(', ') });
@@ -164,7 +177,7 @@ function ShareDialog({ snap }: { snap: Snapshot }) {
   };
 
   return (
-    <div className="scrim" onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
+    <div className="scrim share-scrim" onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
       <div className="dialog share" role="dialog" aria-modal="true" aria-labelledby="share-title">
         <h2 id="share-title">Share lines</h2>
         <canvas className="share-card" ref={canvasRef} aria-label={`A picture of ${chosenLines.length === 1 ? 'the chosen line' : `the ${chosenLines.length} chosen lines`} of ${title}`} role="img" />

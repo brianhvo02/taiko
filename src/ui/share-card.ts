@@ -41,11 +41,12 @@ export function cardLines(song: Song, chosen: number[], withTranslation: boolean
   });
 }
 
-const isAscii = (char: string): boolean => char.charCodeAt(0) < 0x80 && char.length === 1;
+/** Characters a row may be broken beside: kanji, kana and the full-width forms set with them. */
+const breaksAnywhere = (char: string): boolean => /[\p{Script=Han}\u3000-\u30ff\uff00-\uffef]/u.test(char);
 
 /**
- * The pieces a text may be broken between: a run of Latin letters stays whole, and any other character (kana,
- * kanji) may end a row. `spaced` says whether a space came before the piece.
+ * The pieces a text may be broken between: a word in an alphabet stays whole (accents, Cyrillic and Hangul
+ * included), and a kana or kanji may end a row. `spaced` says whether a space came before the piece.
  */
 function atoms(text: string): { text: string; spaced: boolean }[] {
   const out: { text: string; spaced: boolean }[] = [];
@@ -53,10 +54,10 @@ function atoms(text: string): { text: string; spaced: boolean }[] {
   let joins = false;
   for (const char of Array.from(text)) {
     if (/\s/.test(char)) { spaced = out.length > 0; joins = false; continue; }
-    if (joins && isAscii(char) && !spaced) out[out.length - 1].text += char;
+    if (joins && !breaksAnywhere(char) && !spaced) out[out.length - 1].text += char;
     else out.push({ text: char, spaced });
     spaced = false;
-    joins = isAscii(char);
+    joins = !breaksAnywhere(char);
   }
   return out;
 }
@@ -123,10 +124,13 @@ export function layoutCard(lines: CardLine[], measure: Measure): CardRow[] {
   return rows.map((row) => ({ ...row, y: row.y + down }));
 }
 
-const fontOf = (kind: CardRow['kind'], size: number): string => (kind === 'lyric' ? `600 ${size}px ${LYRIC_FACE}` : `400 ${size}px ${UI_FACE}`);
+const fontOf = (kind: CardRow['kind'], size: number): string => (kind === 'lyric' ? `700 ${size}px ${LYRIC_FACE}` : `400 ${size}px ${UI_FACE}`);
 
 /** The fonts the card is drawn in, for `document.fonts.load` to fetch before it is drawn. */
-export const CARD_FONTS = [fontOf('lyric', LARGEST), fontOf('translation', LARGEST / 2), `700 34px ${UI_FACE}`];
+const MARK_FONT = `500 24px ${LYRIC_FACE}`;
+const TITLE_FONT = `500 34px ${UI_FACE}`;
+const ARTIST_FONT = `400 28px ${UI_FACE}`;
+export const CARD_FONTS = [fontOf('lyric', LARGEST), fontOf('translation', LARGEST / 2), MARK_FONT, TITLE_FONT, ARTIST_FONT];
 
 /** A measure backed by a canvas, in the faces the card is drawn in. */
 export function canvasMeasure(context: CanvasRenderingContext2D): Measure {
@@ -184,7 +188,7 @@ export function drawCard(canvas: HTMLCanvasElement, parts: CardParts): void {
     context.drawImage(parts.cover, LEFT, 1094, 160, 160);
     left += 160 + 32;
   }
-  context.font = `400 24px ${LYRIC_FACE}`;
+  context.font = MARK_FONT;
   const mark = '太鼓 Taiko';
   const markWidth = context.measureText(mark).width;
   context.fillStyle = quiet;
@@ -192,10 +196,10 @@ export function drawCard(canvas: HTMLCanvasElement, parts: CardParts): void {
   context.fillText(mark, RIGHT, 1214);
   context.textAlign = 'left';
   const width = RIGHT - left - markWidth - 32;
-  context.font = `700 34px ${UI_FACE}`;
+  context.font = TITLE_FONT;
   context.fillStyle = hide;
   context.fillText(fitted(context, parts.title, width), left, 1168);
-  context.font = `400 28px ${UI_FACE}`;
+  context.font = ARTIST_FONT;
   context.fillStyle = quiet;
   context.fillText(fitted(context, parts.artist, width), left, 1214);
 }
