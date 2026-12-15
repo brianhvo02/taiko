@@ -59,7 +59,7 @@ export function ShareLyrics({ snap }: { snap: Snapshot }) {
   return (
     <section className="share-bar" aria-label="Share lines">
       <p className="share-count" role="status">{said}</p>
-      <button className="plain-button" type="button" disabled={count === 0} onClick={() => setMaking(true)}>Make picture</button>
+      <button className="plain-button primary-button" type="button" disabled={count === 0} onClick={() => setMaking(true)}>Make picture</button>
       <button className="plain-button" type="button" onClick={() => store.stopChoosingLines()}>Cancel</button>
     </section>
   );

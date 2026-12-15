@@ -535,7 +535,7 @@ function Results({ snap, query }: { snap: Snapshot; query: string }) {
           <ul className="songlist">
             {inLyrics.map((found) => (
               <li className="song-row" key={found.track.id}>
-                <button type="button" className={found.track.id === snap.currentId ? 'song current' : 'song'} aria-current={found.track.id === snap.currentId || undefined} onClick={() => void store.playFoundLine(found)}>
+                <button type="button" className={found.track.id === snap.currentId ? 'song found current' : 'song found'} aria-current={found.track.id === snap.currentId || undefined} onClick={() => void store.playFoundLine(found)}>
                   <span className="song-lead">{NOTE}</span>
                   <span className="song-title">{found.track.title}{found.track.artist && <span className="match-artist">{found.track.artist}</span>}</span>
                   <span className="song-detail match">

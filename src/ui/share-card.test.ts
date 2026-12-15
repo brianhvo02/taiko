@@ -48,7 +48,7 @@ describe('layoutCard', () => {
   it('sets one short line at the largest size', () => {
     const rows = layoutCard([{ text: 'また明日', translation: '' }], measure);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ text: 'また明日', kind: 'lyric', size: 72 });
+    expect(rows[0]).toMatchObject({ text: 'また明日', kind: 'lyric', size: 88 });
   });
 
   it('wraps a long Latin line at its spaces', () => {

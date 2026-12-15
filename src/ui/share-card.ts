@@ -9,11 +9,13 @@ export const CARD_WIDTH = 1080;
 export const CARD_HEIGHT = 1350;
 
 /** The text area: the lines are set inside it, centred between its top and bottom. */
-const LEFT = 96;
+/** (The brass rule that marks the lines, as it marks a chosen line in the lyrics, stands to the left of it.) */
+const LEFT = 120;
+const RULE = 72;
 const RIGHT = 984;
 const TOP = 120;
 const BOTTOM = 1010;
-const LARGEST = 72;
+const LARGEST = 88;
 const SMALLEST = 32;
 const STEP = 4;
 const LEADING = 1.45;
@@ -174,18 +176,25 @@ export function drawCard(canvas: HTMLCanvasElement, parts: CardParts): void {
     context.globalAlpha = 1;
   }
 
+  const brass = colour('--brass', '#e3b55c');
   context.textBaseline = 'alphabetic';
   context.textAlign = 'left';
+  const first = parts.rows[0];
+  const last = parts.rows[parts.rows.length - 1];
+  if (first && last) {
+    context.fillStyle = brass;
+    context.fillRect(RULE, first.y - first.size, 6, last.y + last.size * 0.25 - (first.y - first.size));
+  }
   for (const row of parts.rows) {
     context.font = fontOf(row.kind, row.size);
     context.fillStyle = row.kind === 'lyric' ? hide : quiet;
     context.fillText(row.text, LEFT, row.y);
   }
 
-  // The foot: the cover, the song and who it is by, and the player's name.
-  let left = LEFT;
+  // The foot: the cover, the song and who it is by, and the player's name beside its drumhead.
+  let left = RULE;
   if (parts.cover) {
-    context.drawImage(parts.cover, LEFT, 1094, 160, 160);
+    context.drawImage(parts.cover, RULE, 1094, 160, 160);
     left += 160 + 32;
   }
   context.font = MARK_FONT;
@@ -195,7 +204,20 @@ export function drawCard(canvas: HTMLCanvasElement, parts: CardParts): void {
   context.textAlign = 'right';
   context.fillText(mark, RIGHT, 1214);
   context.textAlign = 'left';
-  const width = RIGHT - left - markWidth - 32;
+  // The drumhead, with its ring of tacks, as the Play button is drawn.
+  const head = { x: RIGHT - markWidth - 34, y: 1205, r: 17 };
+  context.fillStyle = hide;
+  context.beginPath();
+  context.arc(head.x, head.y, head.r, 0, Math.PI * 2);
+  context.fill();
+  context.fillStyle = '#a9762a';
+  for (let tack = 0; tack < 12; tack++) {
+    const turn = (tack / 12) * Math.PI * 2;
+    context.beginPath();
+    context.arc(head.x + Math.cos(turn) * head.r * 0.8, head.y + Math.sin(turn) * head.r * 0.8, 1.6, 0, Math.PI * 2);
+    context.fill();
+  }
+  const width = RIGHT - left - markWidth - 34 - head.r - 32;
   context.font = TITLE_FONT;
   context.fillStyle = hide;
   context.fillText(fitted(context, parts.title, width), left, 1168);

@@ -677,9 +677,13 @@ body.floating .part-name { padding-top: 0; }
 .song-detail:empty { display: none; }
 /* A song found by its lyrics: the line as it is sung, in the lyrics' own face, and the form the words were found in. */
 .match-artist { margin-left: .6em; color: var(--quiet); font-size: var(--small); }
-.match-line { font-family: var(--mincho); color: var(--hide); }
-.match-form { margin-left: .6em; }
-.match-form::before { content: "· "; }
+.match-line { font-family: var(--lyric-face); font-weight: 700; font-size: var(--large); color: var(--hide); }
+.match-form { margin-left: .9em; }
+/* The line leads its row, since it is what was looked for; the song it is from sits under it. */
+.song.found { padding-block: .7rem; }
+.song.found .song-detail.match { grid-row: 1; line-height: 1.4; }
+.song.found .song-title { grid-row: 2; color: var(--quiet); font-size: var(--small); }
+.song.found.current .match-line { color: var(--brass); }
 /* With no second line the title takes both rows, so it sits level with the number and the length beside it. */
 .song-title:has(+ .song-detail:empty) { grid-row: 1 / span 2; }
 .song-meta { grid-column: 3; grid-row: 1 / span 2; color: var(--quiet); font-size: var(--small); font-variant-numeric: tabular-nums; }
