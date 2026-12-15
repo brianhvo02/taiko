@@ -370,6 +370,10 @@ ruby { ruby-position: over; }
   border: 1px solid var(--brass);
 }
 .share-count { margin: 0; font-family: var(--ui-face); }
+.dialog.share { width: min(30rem, 100%); max-height: calc(100dvh - 2rem); overflow: auto; }
+.share-card { display: block; width: auto; max-width: 100%; max-height: min(56dvh, 34rem); margin-inline: auto; aspect-ratio: 4 / 5; border: 1px solid var(--rule); }
+.share-note { margin: 0; font-size: var(--small); }
+.dialog.share .actions { flex-wrap: wrap; }
 
 .toast {
   position: fixed;

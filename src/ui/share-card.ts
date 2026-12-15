@@ -189,7 +189,7 @@ export function drawCard(canvas: HTMLCanvasElement, parts: CardParts): void {
   const markWidth = context.measureText(mark).width;
   context.fillStyle = quiet;
   context.textAlign = 'right';
-  context.fillText(mark, RIGHT, 1254);
+  context.fillText(mark, RIGHT, 1214);
   context.textAlign = 'left';
   const width = RIGHT - left - markWidth - 32;
   context.font = `700 34px ${UI_FACE}`;

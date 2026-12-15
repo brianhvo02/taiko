@@ -549,3 +549,85 @@ test('lines can be chosen to share, five at most', async ({ page }) => {
   await expect(bar).toHaveCount(0);
   expect(await chosenLines(page)).toEqual([]);
 });
+
+test('chosen lines become a picture to save', async ({ page }) => {
+  await pick(page, 'Choose files', [lanterns(), ...versions]);
+  const lines = page.locator('.lyrics .line');
+  await expect(lines).toHaveCount(3);
+  await page.getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('button', { name: 'Share lines' }).click();
+  await lines.nth(0).click();
+  await lines.nth(2).click();
+  await page.getByRole('region', { name: 'Share lines' }).getByRole('button', { name: 'Make picture' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Share lines' });
+  const canvas = dialog.locator('canvas');
+  await expect(canvas).toHaveAttribute('data-drawn', 'true');
+  expect(await canvas.evaluate((el: HTMLCanvasElement) => [el.width, el.height])).toEqual([1080, 1350]);
+  // Something is written on it: the middle of the card is not one flat colour.
+  const colours = () => canvas.evaluate((el: HTMLCanvasElement) => {
+    const data = el.getContext('2d')!.getImageData(96, 300, 888, 700).data;
+    const seen = new Set<number>();
+    for (let i = 0; i < data.length; i += 4 * 7) seen.add((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]);
+    return seen.size;
+  });
+  const plain = await colours();
+  expect(plain).toBeGreaterThan(8);
+
+  // The translation can be added under each line, and is off at first.
+  const withTranslation = dialog.getByLabel('With translation');
+  await expect(withTranslation).not.toBeChecked();
+  await withTranslation.check();
+  await expect(canvas).toHaveAttribute('data-translated', 'true');
+
+  // A song from this device has no address to link to.
+  await expect(dialog.getByRole('button', { name: 'Copy link' })).toHaveCount(0);
+
+  const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Save picture' }).click()]);
+  expect(download.suggestedFilename()).toBe('紙の灯籠 lyrics.png');
+  const bytes = await readFile(await download.path());
+  expect([...bytes.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+  // Done closes the picture and ends the choosing.
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Share lines' })).toHaveCount(0);
+  await expect(page.locator('.lyrics .line[aria-pressed]')).toHaveCount(0);
+});
+
+test('lyrics with no translation offer none for the picture', async ({ page }) => {
+  await pick(page, 'Choose files', [lanterns(), { name: 'Lanterns.json', content: lyrics.plain }]);
+  await page.getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('button', { name: 'Share lines' }).click();
+  await page.locator('.lyrics .line').nth(1).click();
+  await page.getByRole('button', { name: 'Make picture' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Share lines' });
+  await expect(dialog.locator('canvas')).toHaveAttribute('data-drawn', 'true');
+  await expect(dialog.getByLabel('With translation')).toHaveCount(0);
+  // Escape closes the picture too.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});
+
+test("the picture is still made when the cover can't be read back", async ({ page }) => {
+  // As a cover served without leave for a page to read it: the first try at exporting the picture is refused.
+  await page.addInitScript(() => {
+    const real = HTMLCanvasElement.prototype.toBlob;
+    let refused = false;
+    HTMLCanvasElement.prototype.toBlob = function (...args: Parameters<typeof real>) {
+      if (!refused && this.width === 1080) { refused = true; throw new DOMException('tainted', 'SecurityError'); }
+      return real.apply(this, args);
+    };
+  });
+  await page.reload();
+  await pick(page, 'Choose files', [lanterns(), { name: 'Lanterns.json', content: lyrics.plain }]);
+  await page.getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('button', { name: 'Share lines' }).click();
+  await page.locator('.lyrics .line').nth(0).click();
+  await page.getByRole('button', { name: 'Make picture' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Share lines' });
+  await expect(dialog.locator('canvas')).toHaveAttribute('data-drawn', 'true');
+  const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Save picture' }).click()]);
+  const bytes = await readFile(await download.path());
+  expect([...bytes.subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+});

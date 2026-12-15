@@ -279,3 +279,35 @@ test('borrowing lyrics for a song kept on the device says to keep it again', asy
   await page.getByRole('button', { name: 'Remove from this device' }).click();
   await expect(page.getByRole('button', { name: 'Keep on this device' })).toBeVisible();
 });
+
+test("a NAS song's chosen lines come with a link to the first of them", async ({ page }) => {
+  // Firefox won't let a test read the clipboard, so what the page copies is caught on its way there.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { (window as unknown as { copied: string }).copied = text; } } });
+  });
+  await mockCatalog(page);
+  await pair(page, 'Share test');
+  await page.goto('/nas/play/Music/Midori%20Vale/Night%20Market/2%20-%20lanterns.flac');
+  const lines = page.locator('.lyrics .line');
+  await expect(lines).toHaveCount(3);
+
+  await page.getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('button', { name: 'Share lines' }).click();
+  await lines.nth(2).click();
+  await lines.nth(1).click();
+  await page.getByRole('button', { name: 'Make picture' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Share lines' });
+  await expect(dialog.locator('canvas')).toHaveAttribute('data-drawn', 'true');
+  await expect(dialog).toContainText('The link opens for people paired with your NAS.');
+  await dialog.getByRole('button', { name: 'Copy link' }).click();
+  await expect(dialog.getByRole('button', { name: 'Link copied' })).toBeVisible();
+  const copied = await page.evaluate(() => (window as unknown as { copied: string }).copied);
+  // The second line begins six seconds in.
+  expect(copied).toBe(`${new URL(page.url()).origin}/nas/play/Music/Midori%20Vale/Night%20Market/2%20-%20lanterns.flac?t=6`);
+
+  // The link opens the song there.
+  await page.goto(copied);
+  await expect(lines).toHaveCount(3);
+  await expect.poll(() => shown(page)).toBeGreaterThan(5.7);
+  expect(await shown(page)).toBeLessThan(6.05);
+});
