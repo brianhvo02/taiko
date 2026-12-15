@@ -23,6 +23,8 @@ export const MAX_DEPTH = 8;
 /** `search` gives at most this many songs. */
 export const SEARCH_LIMIT = 50;
 
+/** `byArtist` gives at most this many songs. */
+export const ARTIST_LIMIT = 2000;
 /** `searchLyrics` gives at most this many songs. */
 export const LYRIC_SEARCH_LIMIT = 20;
 /** What is kept of one song's lyrics for searching: this many lines, each form of a line this long. */
@@ -303,6 +305,22 @@ export class Library {
       }
     }
     return [...inTitle, ...elsewhere].slice(0, SEARCH_LIMIT);
+  }
+
+  /**
+   * Every song whose artist or album artist is the one named (the whole name, compared as the search compares
+   * text), in library order: on the artist's own albums and on anyone else's. At most `ARTIST_LIMIT`.
+   */
+  byArtist(name: string): NasTrack[] {
+    const wanted = folded(name).trim();
+    if (!wanted) return [];
+    const out: NasTrack[] = [];
+    for (const track of this.tracks) {
+      if (folded(track.artist).trim() !== wanted && folded(track.albumArtist ?? '').trim() !== wanted) continue;
+      out.push(track);
+      if (out.length >= ARTIST_LIMIT) break;
+    }
+    return out;
   }
 
   /**

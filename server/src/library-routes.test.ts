@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MAX_LOOKUP_KEYS } from '../../src/shared/api';
-import type { BrowseResponse, LibraryResponse, LookupResponse, SearchResponse, TicketResponse } from '../../src/shared/api';
+import type { ArtistResponse, BrowseResponse, LibraryResponse, LookupResponse, SearchResponse, TicketResponse } from '../../src/shared/api';
 import { MAX_SEARCH_CHARS, SCAN_REQUEST_GAP_MS, createApp } from './app';
 import { PlaylistStore } from './playlists';
 import type { AppDeps } from './app';
@@ -148,7 +148,7 @@ describe('GET library', () => {
   });
 
   it('says so while a scan is running', async () => {
-    const busy = await start({ enabled: true, scanning: true, scannedAt: null, albums: [], search: () => [], searchLyrics: () => [], lookup: () => [], scan: () => false });
+    const busy = await start({ enabled: true, scanning: true, scannedAt: null, albums: [], search: () => [], searchLyrics: () => [], byArtist: () => [], lookup: () => [], scan: () => false });
     expect((await busy.call('GET', 'library', busy.token)).json()).toEqual({ serverName: 'Test NAS', enabled: true, scanning: true, scannedAt: null, albums: [] });
     expect((await busy.call('POST', 'library/scan', busy.token)).json()).toEqual({ started: false });
   });
@@ -204,6 +204,31 @@ describe('GET library', () => {
     expect((await app.call('GET', 'library/scan', app.token)).status).toBe(405);
     // A GET of the scan route starts nothing.
     expect(library.scanning).toBe(false);
+  });
+});
+
+describe('GET library/artist', () => {
+  const artist = (name: string) => app.call('GET', `library/artist?name=${encodeURIComponent(name)}`, app.token);
+
+  it('lists every song by an artist, as the browser lists them', async () => {
+    const reply = await artist('Midori Vale');
+    expect(reply.status).toBe(200);
+    const { tracks } = reply.json<ArtistResponse>();
+    expect(tracks.map((track) => track.title)).toEqual(['Paper Lanterns', 'Closing Bell']);
+    const folder = (await app.call('GET', `browse?path=${encodeURIComponent('Music/Midori Vale/[2021] Night Market')}`, app.token)).json<BrowseResponse>();
+    expect(tracks).toEqual(folder.tracks);
+    // A song on someone else's album; nothing from the root that isn't scanned.
+    expect((await artist('Anchor Line')).json<ArtistResponse>().tracks.map((track) => track.title)).toEqual(['Wake']);
+    expect((await artist('Nobody At All')).json()).toEqual({ tracks: [] });
+  });
+
+  it('wants a name, a paired device and GET', async () => {
+    expect((await app.call('GET', 'library/artist', app.token)).status).toBe(400);
+    expect((await app.call('GET', 'library/artist?name=', app.token)).status).toBe(400);
+    expect((await app.call('GET', `library/artist?name=${'a'.repeat(201)}`, app.token)).status).toBe(400);
+    expect((await app.call('GET', 'library/artist?name=x')).status).toBe(401);
+    expect((await app.call('POST', 'library/artist?name=x', app.token)).status).toBe(405);
+    expect((await app.call('GET', 'library/artist/x', app.token)).status).toBe(404);
   });
 });
 

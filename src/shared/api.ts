@@ -15,6 +15,8 @@
  *   GET    browse?path=        paired  -> BrowseResponse        (a folder's contents; an empty path lists the roots)
  *   GET    cover?path=&exp=&sig=       -> a folder's cover picture, at the address `browse` gave for it
  *   GET    library             paired  -> LibraryResponse       (the albums in the scanned roots; see LIBRARY_SCAN)
+ *   GET    library/artist?name=  paired  -> ArtistResponse      (every song in the scanned roots whose artist or album
+ *          artist is exactly `name`, however it is cased; 400 without a name)
  *   GET    library/search?q=   paired  -> SearchResponse        (songs in the scanned roots matching every word of q, in
  *          their names or in one line of their lyrics)
  *   POST   library/lookup      paired  LookupRequest -> LookupResponse  (songs in the scanned roots by Apple song id or ISRC)
@@ -419,6 +421,11 @@ export interface LibraryResponse {
   scannedAt: string | null;
   /** Sorted by artist, then date, then title. */
   albums: NasAlbum[];
+}
+
+/** Every song by one artist that `library/artist` found, in the library's order, at most 2000. */
+export interface ArtistResponse {
+  tracks: NasTrack[];
 }
 
 /** A song found by a line of its lyrics. */

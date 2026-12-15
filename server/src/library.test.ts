@@ -2,7 +2,7 @@ import { mkdirSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utim
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Tags } from '../../src/shared/tags';
-import { LYRIC_SEARCH_LIMIT, Library, SEARCH_LIMIT, albumOf, compareAlbums } from './library';
+import { ARTIST_LIMIT, LYRIC_SEARCH_LIMIT, Library, SEARCH_LIMIT, albumOf, compareAlbums } from './library';
 import type { AlbumSong, LibraryAlbum } from './library';
 import { encodeTrackId } from './paths';
 import { TagCache } from './tag-cache';
@@ -404,6 +404,37 @@ describe('Library', () => {
       expect(found.slice(0, 30)).toEqual(Array.from({ length: 30 }, (_, i) => `Signal ${i + 1}`));
       expect(found.slice(30)).toEqual(Array.from({ length: 20 }, (_, i) => `Song ${i + 1}`));
       expect(titles(lib, 'song')).toHaveLength(30);
+    });
+  });
+
+  describe('the songs by an artist', () => {
+    const by = (lib: Library, name: string): string[] => lib.byArtist(name).map((track) => track.title);
+
+    it('lists the songs whose artist or album artist is the one named, wherever they are', async () => {
+      const common = ['ARTIST=Midori Vale', 'ALBUM=Night Market', 'ALBUMARTIST=Midori Vale'];
+      writeFile(path.join(root, 'Midori Vale', 'Night Market', '1.flac'), fakeFlac(['TITLE=Paper Lanterns', ...common]));
+      writeFile(path.join(root, 'Midori Vale', 'Night Market', '2.flac'), fakeFlac(['TITLE=Closing Bell', 'ARTIST=Midori Vale feat. Tin Harbor', 'ALBUM=Night Market', 'ALBUMARTIST=Midori Vale']));
+      writeFile(path.join(root, 'Various', 'Harbor Lights', '1.flac'), fakeFlac(['TITLE=Gulls', 'ARTIST=Tin Harbor', 'ALBUM=Harbor Lights']));
+      writeFile(path.join(root, 'Various', 'Harbor Lights', '2.flac'), fakeFlac(['TITLE=Guest Spot', 'ARTIST=Midori Vale', 'ALBUM=Harbor Lights']));
+      writeFile(path.join(root, 'AC%2FDC? #1', 'Volts', '1.flac'), fakeFlac(['TITLE=Sparks', 'ARTIST=AC/DC? #1 & 100%', 'ALBUM=Volts']));
+      writeFile(path.join(root, '緑谷', '夜市', '1.flac'), fakeFlac(['TITLE=灯籠', 'ARTIST=緑谷', 'ALBUM=夜市']));
+      const lib = await scanned();
+
+      // In library order: albums by artist then date, songs in file order.
+      expect(by(lib, 'Midori Vale').sort()).toEqual(['Closing Bell', 'Guest Spot', 'Paper Lanterns']);
+      expect(by(lib, '  midori vale ')).toHaveLength(3);
+      expect(by(lib, 'ＭＩＤＯＲＩ ＶＡＬＥ')).toHaveLength(3);
+      // The whole name, not a part of it: a featured credit is another artist as far as the tags say.
+      expect(by(lib, 'Tin Harbor')).toEqual(['Gulls']);
+      expect(by(lib, 'Midori')).toEqual([]);
+      expect(by(lib, 'AC/DC? #1 & 100%')).toEqual(['Sparks']);
+      expect(by(lib, '緑谷')).toEqual(['灯籠']);
+      expect(by(lib, '')).toEqual([]);
+      expect(by(lib, '   ')).toEqual([]);
+    });
+
+    it('gives at most 2000 songs', async () => {
+      expect(ARTIST_LIMIT).toBe(2000);
     });
   });
 

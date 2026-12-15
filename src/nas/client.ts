@@ -3,7 +3,7 @@
  * from the owner's invite link; the token it gets back is kept in this browser's storage.
  */
 import { toPlaylists } from '../shared/playlists';
-import type { NasTrack, FavouritesResponse, HistoryResponse, InviteResponse, MeResponse, NasUser, PlayCountsResponse, SharedPlaylistsResponse, ServerBuild } from '../shared/api';
+import type { ArtistResponse, NasTrack, FavouritesResponse, HistoryResponse, InviteResponse, MeResponse, NasUser, PlayCountsResponse, SharedPlaylistsResponse, ServerBuild } from '../shared/api';
 import { trackIdOf } from '../shared/api';
 import type { SavedTrack, SharedPlaylist } from '../shared/playlists';
 import type { ApiError, BrowseResponse, LibraryResponse, MovedRequest, MovedResponse, PairRequest, PairResponse, PlaylistsResponse, PlaylistsUpdate, ScanResponse, SearchResponse, TicketRequest, TicketResponse } from '../shared/api';
@@ -130,6 +130,16 @@ export async function fetchLibrary(pairing: Pairing): Promise<LibraryResponse> {
     scannedAt: library.scannedAt ?? null,
     albums: Array.isArray(library.albums) ? library.albums : [],
   };
+}
+
+/** Every song by an artist, or null from a NAS too old to say. */
+export async function fetchArtist(pairing: Pairing, name: string): Promise<ArtistResponse | null> {
+  try {
+    return (await (await request(pairing.base, `library/artist?name=${encodeURIComponent(name)}`, {}, pairing.token)).json()) as ArtistResponse;
+  } catch (error) {
+    if (error instanceof NasError && error.status === 404) return null;
+    throw error;
+  }
 }
 
 export async function searchLibrary(pairing: Pairing, query: string): Promise<SearchResponse> {

@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type {
-  ApiError, BrowseResponse, HealthResponse, LibraryResponse, LookupResponse, MeResponse, PairResponse, ScanResponse, SearchResponse,
+  ApiError, ArtistResponse, BrowseResponse, HealthResponse, LibraryResponse, LookupResponse, MeResponse, PairResponse, ScanResponse, SearchResponse,
   FavouritesResponse, HistoryResponse, InviteResponse, MovedResponse, NasTrack, NasUser, PlayCountsResponse, PlaybackState, RemoteCommand, PlaylistsResponse, SharedPlaylistsResponse, TicketRequest, TicketResponse,
 } from '../../src/shared/api';
 import { MAX_LOOKUP_KEYS, MAX_MOVED_IDS, MAX_SHARED_QUEUE } from '../../src/shared/api';
@@ -48,7 +48,7 @@ export const MAX_SEARCH_CHARS = 200;
 export interface AppDeps {
   config: Pick<Config, 'publicBase' | 'basePath' | 'serverName' | 'appOrigins' | 'roots'> & Partial<Pick<Config, 'pairAttempts' | 'lanBase'>>;
   /** The albums and songs of the scanned roots; off and empty when `LIBRARY_SCAN` names none. */
-  library: Pick<Library, 'enabled' | 'scanning' | 'scannedAt' | 'albums' | 'search' | 'searchLyrics' | 'lookup' | 'scan'>;
+  library: Pick<Library, 'enabled' | 'scanning' | 'scannedAt' | 'albums' | 'search' | 'searchLyrics' | 'byArtist' | 'lookup' | 'scan'>;
   /** The cache the library scan reads tags through, so the browser shares it. Left out: one of the app's own. */
   tags?: TagCache;
   pairing: PairingStore;
@@ -364,6 +364,15 @@ export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResp
         return value as string[];
       };
       sendJson(req, res, 200, { tracks: await withLinks(library.lookup(keys(body.appleSongIds), keys(body.isrcs))) } satisfies LookupResponse);
+      return;
+    }
+
+    if (parts.length === 2 && parts[0] === 'library' && parts[1] === 'artist') {
+      allow(req, 'GET');
+      requireDevice(req);
+      const name = url.searchParams.get('name') ?? '';
+      if (!name.trim() || name.length > MAX_SEARCH_CHARS) throw new HttpError(400, 'bad-request');
+      sendJson(req, res, 200, { tracks: await withLinks(library.byArtist(name)) } satisfies ArtistResponse);
       return;
     }
 
