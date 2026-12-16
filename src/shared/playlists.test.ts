@@ -177,6 +177,40 @@ describe('a stale copy of a linked playlist', () => {
   });
 });
 
+describe('a description changed on one device while another changes the songs', () => {
+  const described = { ...list('a', 'x', 'y'), description: 'Old words', folder: 'Evenings' };
+  const reordered = { ...described, tracks: [song('y'), song('x')] };
+
+  it('notes that the details changed only when they did', () => {
+    expect(noteChanges([described], [reordered], { version: 3, dirty: [], deleted: [] }).details ?? []).toEqual([]);
+    expect(noteChanges([described], [{ ...described, description: '' }], { version: 3, dirty: [], deleted: [] }).details).toEqual(['a']);
+    expect(noteChanges([described], [{ ...described, folder: 'Mornings' }], { version: 3, dirty: [], deleted: [] }).details).toEqual(['a']);
+    // Once noted, a later change to the songs doesn't forget it.
+    expect(noteChanges([described], [reordered], { version: 3, dirty: ['a'], deleted: [], details: ['a'] }).details).toEqual(['a']);
+  });
+
+  it('keeps what the other device wrote when this one only changed the songs', () => {
+    const rewritten = { ...described, description: 'Rewritten on the phone' };
+    const { playlists, push } = reconcile([reordered], [rewritten], { version: 3, dirty: ['a'], deleted: [] });
+    expect(push).toBe(true);
+    expect(playlists[0]).toMatchObject({ description: 'Rewritten on the phone', folder: 'Evenings' });
+    expect(playlists[0].tracks.map((track) => track.id)).toEqual(['y', 'x']);
+  });
+
+  it('keeps a description cleared on the other device cleared', () => {
+    const { description: _gone, ...cleared } = described;
+    const { playlists } = reconcile([reordered], [cleared], { version: 3, dirty: ['a'], deleted: [] });
+    expect(playlists[0]).not.toHaveProperty('description');
+    expect(playlists[0].folder).toBe('Evenings');
+  });
+
+  it('sends this device\'s own change to the details', () => {
+    const mine = { ...reordered, description: '' };
+    const { playlists } = reconcile([mine], [{ ...described, description: 'Rewritten on the phone' }], { version: 3, dirty: ['a'], deleted: [], details: ['a'] });
+    expect(playlists[0].description).toBe('');
+  });
+});
+
 describe('a description and a folder', () => {
   const linked = (rev: number, ...songs: string[]): Playlist => ({ ...list('a', ...songs), apple: { id: 'p.abc', rev, missing: [], missingCount: 0 } });
 
@@ -199,10 +233,10 @@ describe('a description and a folder', () => {
   it('go to the NAS with a playlist changed here, and come from it with one that was not', () => {
     const mine = { ...list('a', 'x'), description: 'Mine', folder: 'Evenings' };
     const theirs = { ...list('a', 'x'), description: 'Theirs' };
-    expect(reconcile([mine], [theirs], { version: 3, dirty: ['a'], deleted: [] })).toEqual({ playlists: [mine], push: true });
+    expect(reconcile([mine], [theirs], { version: 3, dirty: ['a'], deleted: [], details: ['a'] })).toEqual({ playlists: [mine], push: true });
     expect(reconcile([mine], [theirs], { version: 3, dirty: [], deleted: [] })).toEqual({ playlists: [theirs], push: false });
     // Cleared here: the empty text goes up, so the NAS knows it was cleared and not just unknown.
-    expect(reconcile([{ ...list('a', 'x'), description: '' }], [theirs], { version: 3, dirty: ['a'], deleted: [] }).playlists).toEqual([{ ...list('a', 'x'), description: '' }]);
+    expect(reconcile([{ ...list('a', 'x'), description: '' }], [theirs], { version: 3, dirty: ['a'], deleted: [], details: ['a'] }).playlists).toEqual([{ ...list('a', 'x'), description: '' }]);
   });
 
   it('are the device\'s on a stale copy of a linked playlist when the device has them, else the NAS\'s', () => {

@@ -230,6 +230,8 @@ export interface PlaylistSync {
   /** Playlists made or changed here since then, and playlists deleted here since then, by id. */
   dirty: string[];
   deleted: string[];
+  /** Of the changed ones, those whose description or folder was changed here. Left out when there are none. */
+  details?: string[];
 }
 
 export const NEVER_SYNCED: PlaylistSync = { version: null, dirty: [], deleted: [] };
@@ -246,17 +248,30 @@ export const NEVER_SYNCED: PlaylistSync = { version: null, dirty: [], deleted: [
  * by a copy changed here unless that copy saw the same link at the same revision; otherwise a sync wrote the
  * playlist since this device last agreed, and the two are brought together by `withStaleCopy`.
  */
+/** A copy changed on this device, with the description and folder the NAS has: this device didn't change those. */
+function withDetailsOf(remote: Playlist, { description: _description, folder: _folder, ...changed }: Playlist): Playlist {
+  return {
+    ...changed,
+    ...(remote.description === undefined ? {} : { description: remote.description }),
+    ...(remote.folder === undefined ? {} : { folder: remote.folder }),
+  };
+}
+
 export function reconcile(local: Playlist[], remote: Playlist[], sync: PlaylistSync): { playlists: Playlist[]; push: boolean } {
   const mine = new Map(local.map((playlist) => [playlist.id, playlist]));
   const theirs = new Set(remote.map((playlist) => playlist.id));
   const first = sync.version === null;
   const dirty = new Set(sync.dirty);
   const deleted = new Set(sync.deleted);
+  const details = new Set(sync.details);
   let push = false;
   const playlists: Playlist[] = [];
   for (const playlist of remote) {
     if (deleted.has(playlist.id)) { push = true; continue; }
-    const changed = dirty.has(playlist.id) ? mine.get(playlist.id) : undefined;
+    // A description or folder this device didn't change stays as the NAS has it, so a change to the songs here
+    // doesn't undo what another device wrote there.
+    const held = dirty.has(playlist.id) ? mine.get(playlist.id) : undefined;
+    const changed = held && !details.has(playlist.id) ? withDetailsOf(playlist, held) : held;
     if (changed) push = true;
     if (!changed) playlists.push(playlist);
     else if (!playlist.apple) playlists.push(unlinked(changed));
@@ -277,12 +292,15 @@ export function noteChanges(before: Playlist[], after: Playlist[], sync: Playlis
   const now = new Set(after.map((playlist) => playlist.id));
   const dirty = new Set(sync.dirty);
   const deleted = new Set(sync.deleted);
+  const details = new Set(sync.details);
   for (const playlist of after) {
-    if (was.get(playlist.id) !== playlist) dirty.add(playlist.id);
+    const old = was.get(playlist.id);
+    if (old !== playlist) dirty.add(playlist.id);
+    if ((old?.description ?? '') !== (playlist.description ?? '') || (old?.folder ?? '') !== (playlist.folder ?? '')) details.add(playlist.id);
     deleted.delete(playlist.id);
   }
   for (const id of was.keys()) {
-    if (!now.has(id)) { deleted.add(id); dirty.delete(id); }
+    if (!now.has(id)) { deleted.add(id); dirty.delete(id); details.delete(id); }
   }
-  return { version: sync.version, dirty: [...dirty], deleted: [...deleted] };
+  return { version: sync.version, dirty: [...dirty], deleted: [...deleted], ...(details.size ? { details: [...details] } : {}) };
 }

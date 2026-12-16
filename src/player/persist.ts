@@ -206,7 +206,8 @@ export function loadPlaylistSync(nas: string, store: Store | null = browserStore
   const entry = isObject(saved) ? saved[nas] : null;
   const ids = (value: unknown): string[] => (Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []);
   if (!isObject(entry)) return { version: null, dirty: [], deleted: [] };
-  return { version: typeof entry.version === 'number' && Number.isFinite(entry.version) ? entry.version : null, dirty: ids(entry.dirty), deleted: ids(entry.deleted) };
+  const details = ids(entry.details);
+  return { version: typeof entry.version === 'number' && Number.isFinite(entry.version) ? entry.version : null, dirty: ids(entry.dirty), deleted: ids(entry.deleted), ...(details.length ? { details } : {}) };
 }
 
 export function savePlaylistSync(nas: string, sync: PlaylistSync, store: Store | null = browserStore()): void {
